@@ -77,4 +77,17 @@ jobs:
           source_dir="$(mktemp -d)"
           trap 'rm -rf "$source_dir"' EXIT
           git archive HEAD | tar -x -C "$source_dir"
-          npx --yes vercel@54.14.5 deploy --cwd "$source_dir" --prod --yes --token "$VERCEL_TOKEN"
+          scope=()
+          if [[ "$VERCEL_ORG_ID" == team_* ]]; then
+            team_file="$(mktemp "$source_dir/.team.XXXXXX")"
+            status="$(curl --silent --show-error --max-time 20 --output "$team_file" --write-out '%{http_code}' \
+              --header "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/teams/$VERCEL_ORG_ID")"
+            if [[ "$status" != 200 ]]; then
+              echo "::error::Vercel allowed project lookup but team lookup returned HTTP $status. Use a deployment token scoped to the team that owns marketlabtrade."
+              exit 1
+            fi
+            scope=(--scope "$(jq -er '.slug' "$team_file")")
+            rm -f "$team_file"
+          fi
+          cd "$source_dir"
+          npx --yes vercel@54.14.5 deploy --prod --yes "${scope[@]}" --token "$VERCEL_TOKEN"
