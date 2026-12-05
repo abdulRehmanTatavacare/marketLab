@@ -31,8 +31,28 @@ const deepLinks = {
 };
 const mounted = new Map();
 const nav = [...document.querySelectorAll(".platform-nav a")];
+const researchNav = document.querySelector(".research-nav");
+researchNav.addEventListener("click", event => {
+  if (event.target.closest("a")) researchNav.open = false;
+});
+document.addEventListener("click", event => {
+  if (!researchNav.contains(event.target)) researchNav.open = false;
+});
+researchNav.addEventListener("keydown", event => {
+  if (event.key === "Escape" && researchNav.open) {
+    researchNav.open = false;
+    researchNav.querySelector("summary").focus();
+  }
+});
 let selected = "";
 const overview = document.getElementById("market-overview");
+const personalAccess = fetch("/api/auth/me", {cache: "no-store"})
+  .then(response => response.ok ? response.json() : {})
+  .then(account => account.personal_space === true)
+  .catch(() => false);
+personalAccess.then(allowed => {
+  document.querySelector('.platform-nav a[href="#personal-host"]').hidden = !allowed;
+});
 
 function moduleFor(hash) {
   const id = hash.slice(1);
@@ -58,7 +78,7 @@ function mount(id) {
     const code = [...page.querySelectorAll("script:not([src])")].map(script => script.textContent);
     page.querySelectorAll("script").forEach(script => script.remove());
     const root = host.shadowRoot || host.attachShadow({mode: "open"});
-    root.innerHTML = `<style>:host([hidden]){display:none!important} [id]{scroll-margin-top:112px}\n${css}</style>` + page.body.innerHTML;
+    root.innerHTML = `<style>:host([hidden]){display:none!important} h1,h2,h3{font-family:var(--desk-heading)} [id]{scroll-margin-top:112px}\n${css}</style>` + page.body.innerHTML;
     const scoped = new Proxy(document, {get(target, property) {
       if (property === "hidden") return host.hidden || target.hidden;
       if (["getElementById", "querySelector", "querySelectorAll"].includes(property)) return root[property].bind(root);
@@ -99,6 +119,14 @@ function mount(id) {
 async function route() {
   const hash = location.hash;
   const id = moduleFor(hash);
+  if (id === "personal-host") {
+    const allowed = await personalAccess;
+    if (location.hash !== hash) return null;
+    if (!allowed) {
+      location.replace("#home");
+      return null;
+    }
+  }
   const home = !hash || hash === "#home" || hash === "#smart-host";
   const routeId = home ? "home" : id;
   if (routeId !== selected) window.scrollTo(0, 0);
@@ -152,6 +180,65 @@ document.getElementById("upstox-connect").addEventListener("click", async event 
   }
 });
 
+const search = document.getElementById("global-search");
+const searchInput = document.getElementById("global-search-input");
+const searchResults = document.getElementById("global-search-results");
+let searchDelay, searchRevision = 0;
+function hideSearch() {
+  clearTimeout(searchDelay);
+  searchRevision++;
+  searchResults.hidden = true;
+}
+async function findMarkets() {
+  hideSearch();
+  const query = searchInput.value.trim(), revision = searchRevision;
+  if (!query) return;
+  try {
+    const response = await fetch("/api/search?" + new URLSearchParams({q:query}));
+    if (!response.ok) throw new Error();
+    const rows = await response.json();
+    if (revision !== searchRevision) return;
+    searchResults.replaceChildren(...rows.map(row => {
+      const link = document.createElement("a");
+      const stock = row.type === "stock";
+      link.href = stock ? "#/stock/" + encodeURIComponent(row.sym) : "#/sector/" + encodeURIComponent(row.name);
+      link.append(overviewText("strong",stock ? row.sym : row.name),
+        overviewText("small",stock ? row.name : "Sector"));
+      return link;
+    }));
+    if (!rows.length) searchResults.append(overviewText("p","No matching NSE stocks or sectors."));
+  } catch {
+    if (revision !== searchRevision) return;
+    searchResults.replaceChildren(overviewText("p","Search is temporarily unavailable."));
+  }
+  searchResults.hidden = false;
+}
+searchInput.addEventListener("input", () => {
+  hideSearch();
+  if (searchInput.value.trim()) searchDelay = setTimeout(findMarkets, 180);
+});
+search.addEventListener("submit", event => {
+  event.preventDefault();
+  const first = !searchResults.hidden && searchResults.querySelector("a");
+  if (first) first.click(); else findMarkets();
+});
+search.addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    hideSearch();
+    searchInput.focus();
+  } else if (event.key === "ArrowDown" && event.target === searchInput && !searchResults.hidden) {
+    event.preventDefault();
+    searchResults.querySelector("a")?.focus();
+  }
+});
+searchResults.addEventListener("click", event => {
+  if (event.target.closest("a")) {
+    hideSearch();
+    searchInput.value = "";
+  }
+});
+document.addEventListener("click", event => { if (!search.contains(event.target)) hideSearch(); });
+
 const overviewNumber = new Intl.NumberFormat("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const overviewTime = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
@@ -187,11 +274,15 @@ function renderOverview(data) {
   const {quotes, benchmarks, flows, gap, sentiment} = data;
   const tone = label => ({ "Gap up": "up", "Gap down": "down", Bullish: "up", Bearish: "down" })[label];
   document.getElementById("overview-strip").replaceChildren(
-    ...benchmarks.map(name => overviewQuote(name, quotes[name])),
+    ...["SENSEX", "GIFT NIFTY"].map(name => overviewQuote(name, quotes[name])),
     overviewCard(data.phase === "open" ? "NIFTY opening gap" : "NIFTY opening outlook",
       gap.label, gap.pct, gap.note, tone(gap.label)),
-    overviewCard("Market sentiment", sentiment.label, null, sentiment.note, tone(sentiment.label))
+    overviewCard("Market sentiment", sentiment.label, null, sentiment.note, tone(sentiment.label)),
+    ...benchmarks.filter(name => name !== "SENSEX" && name !== "GIFT NIFTY")
+      .map(name => overviewQuote(name === "NIFTY" ? "NIFTY 50" : name, quotes[name]))
   );
+  document.querySelectorAll("#overview-strip article:nth-child(3), #overview-strip article:nth-child(4)")
+    .forEach(card => card.classList.add("overview-outlook"));
   document.getElementById("overview-global").replaceChildren(...data.global.map(name => overviewQuote(name, quotes[name])));
   const flowContainer = document.getElementById("overview-flows");
   if (Object.keys(flows).length) {
@@ -205,12 +296,23 @@ function renderOverview(data) {
       header.append(th);
     }
     const body = table.createTBody();
-    for (const [name, row] of Object.entries(flows)) {
-      const cells = body.insertRow();
-      for (const value of [name, row.date, ...[row.buy, row.sell, row.net].map(n => overviewNumber.format(n))]) {
+    const appendFlow = (group, name, row) => {
+      const cells = group.insertRow();
+      const signed = (row.net > 0 ? "+" : "") + overviewNumber.format(row.net);
+      const direction = row.net > 0 ? "Positive" : row.net < 0 ? "Negative" : "Flat";
+      for (const value of [name, row.date, overviewNumber.format(row.buy), overviewNumber.format(row.sell), signed + " · " + direction]) {
         cells.insertCell().textContent = value;
       }
       cells.lastElementChild.dataset.tone = row.net > 0 ? "up" : row.net < 0 ? "down" : "";
+    };
+    for (const [name, row] of Object.entries(flows)) appendFlow(body, name, row);
+    const fii = flows["FII/FPI"], dii = flows.DII;
+    if (fii?.date && fii.date === dii?.date && [fii,dii].every(row =>
+      [row.buy,row.sell,row.net].every(Number.isFinite))) {
+      appendFlow(table.createTFoot(), "Combined", {
+        date:fii.date, buy:fii.buy + dii.buy, sell:fii.sell + dii.sell,
+        net:Math.round((fii.net + dii.net) * 100) / 100
+      });
     }
     flowContainer.replaceChildren(table);
   } else {

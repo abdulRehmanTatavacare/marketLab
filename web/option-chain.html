@@ -5,36 +5,37 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Option Chain</title>
 <style>
-:root{color-scheme:light}
-html,body{margin:0;background:#edf0f3;color:#141a26;font:13px Inter,system-ui,sans-serif}
+:root{color-scheme:dark}
+html,body{margin:0;background: var(--desk-raised);color: var(--desk-text);font:13px var(--desk-body)}
 *{box-sizing:border-box}
 main{padding:16px 22px 26px}
-h1{margin:0;font:700 30px "Barlow Condensed",sans-serif}
-h1 span{color:#155456}
-p{margin:5px 0;color:#525e73;line-height:1.5}
+h1{margin:0;font:700 30px var(--desk-heading)}
+h1 span{color: var(--desk-muted)}
+p{margin:5px 0;color: var(--desk-muted);line-height:1.5}
 .top,.toolbar{display:flex;align-items:center;justify-content:space-between;gap:9px 18px;flex-wrap:wrap}
 .toolbar{justify-content:flex-start;margin-bottom:10px}
-.card{background:#fff;border:1px solid #d9dee6;border-radius:10px;margin-top:12px;padding:14px}
+.card{background: var(--desk-surface);border: 1px solid var(--desk-line);border-radius: 4px;margin-top:12px;padding:14px}
 .stats{display:grid;grid-template-columns:repeat(5,minmax(110px,1fr));gap:12px;margin:0}
-.stats div{padding:0 12px;border-left:2px solid #e0e8ed}
-.stats dt{color:#525e73;font-size:12px}
+.stats div{padding:0 12px;border-left: 2px solid var(--desk-line)}
+.stats dt{color: var(--desk-muted);font-size:12px}
 .stats dd{font-weight:700;font-size:19px;margin:3px 0 0;font-variant-numeric:tabular-nums}
-select,input,button{font:inherit;color:inherit;padding:5px 8px;background:#fff;border:1px solid #adbaca;border-radius:6px}
+select,input,button{font:inherit;color:inherit;padding:5px 8px;background: var(--desk-surface);border: 1px solid var(--desk-line);border-radius: 4px}
 button{cursor:pointer}button:disabled{cursor:default;opacity:.55}
 label{font-weight:600}
 .scroll{overflow:auto;max-height:520px}
 table{width:100%;border-collapse:separate;border-spacing:0;white-space:nowrap}
-th,td{text-align:right;padding:8px;border-bottom:1px solid #e5eaf0}
-th{position:sticky;background:#f8fafc;color:#34425a;font-size:12px;top:0}
+th,td{text-align:right;padding:8px;border-bottom: 1px solid var(--desk-line)}
+th{position:sticky;background: var(--desk-surface);color: var(--desk-muted);font-size:12px;top:0}
 thead tr:nth-child(2) th{top:31px}
 thead th[colspan]{text-align:center}
 td{font-variant-numeric:tabular-nums}
-th.strike,td.strike{text-align:center;background:#f3f6fa;font-weight:700}
-tr.atm td{background:#edf5fb}
-.negative{color:#9b2740}.positive{color:#165d3f}
+th.strike,td.strike{text-align:center;background: var(--desk-raised);font-weight:700}
+tr.atm td{background: var(--desk-raised)}
+.negative{color: var(--desk-red)}.positive{color: var(--desk-jade)}
 #chain-history{height:150px}
 @media(max-width:680px){main{padding:12px}.stats{grid-template-columns:repeat(2,minmax(100px,1fr))}.stats dd{font-size:16px}}
 </style>
+<link rel="stylesheet" href="/pro-desk.css?v=1">
 </head>
 <body>
 <main aria-labelledby="chain-title">
@@ -156,7 +157,7 @@ function renderHistory(history) {
   if (!chart) {
     chart = LightweightCharts.createChart(target, {
       autoSize:true,
-      layout:{background:{color:"#ffffff"},textColor:"#47556c"},
+      layout:{background:{color:"#15191c"},textColor:"#9aa4ae"},
       timeScale:{timeVisible:true,secondsVisible:false},
       localization:{timeFormatter: seconds => new Date(seconds * 1000).toLocaleTimeString("en-IN",
         {timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit"})}

@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Market Lab</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="/live-feed.js"></script>
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
-<link rel="stylesheet" href="/platform.css">
-<script src="/platform.js" defer></script>
+<link rel="stylesheet" href="/platform.css?v=8">
+<script src="/platform.js?v=7" defer></script>
+<link rel="stylesheet" href="/pro-desk.css?v=1">
 </head>
 <body>
 <header class="platform-header">
@@ -18,46 +18,67 @@
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
       <span>Market Lab</span>
     </a>
+    <form id="global-search" class="global-search" role="search">
+      <input id="global-search-input" type="search" aria-label="Search NSE stocks or sectors" placeholder="Search NSE stocks or sectors" autocomplete="off" maxlength="80" aria-controls="global-search-results">
+      <div id="global-search-results" hidden></div>
+    </form>
     <div class="platform-actions">
       <button id="upstox-connect" class="platform-button" type="button">Sign in to Upstox</button>
       <button id="market-logout" class="platform-button" type="button">Sign out</button>
       <button id="chat-toggle" class="platform-button primary" type="button" aria-haspopup="dialog">Chat</button>
     </div>
   </div>
+  <p id="upstox-connect-status" class="connection-feedback" role="status"></p>
+</header>
+<aside class="platform-rail">
+    <a class="brand rail-brand" href="#home" aria-label="Market Lab home">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span>Market Lab<small>Pro Desk</small></span>
+    </a>
   <nav class="platform-nav" aria-label="Market Lab modules">
+    <span class="rail-group" aria-hidden="true">Workspace</span>
     <a href="#home">Home</a>
-    <a href="#personal-host">Personal Space</a>
-    <a href="#gap-host">Opening Gap Backtest</a>
+    <a href="#personal-host" hidden>Personal Space</a>
     <a href="#sector-host">Sector Map</a>
+    <span class="rail-group" aria-hidden="true">Trading</span>
     <a href="#lab-host">Swing Trading</a>
     <a href="#setups-host">Intraday Setups</a>
     <a href="#chain-host">Option Chain</a>
-    <a href="#options-host">Options Backtests</a>
-    <a href="#events-host">News &amp; Events</a>
-    <a href="#dividends-host">Dividends</a>
-    <a href="#long-term-host">Long-Term Research</a>
+    <details class="research-nav">
+      <summary>Research</summary>
+      <div class="research-nav-links">
+        <a href="#gap-host">Opening Gap Backtest</a>
+        <a href="#options-host">Options Backtests</a>
+        <a href="#events-host">News &amp; Events</a>
+        <a href="#dividends-host">Dividends</a>
+        <a href="#long-term-host">Long-Term Research</a>
+      </div>
+    </details>
   </nav>
-  <p id="upstox-connect-status" class="connection-feedback" role="status"></p>
-</header>
+</aside>
 <dialog id="chat-modal" aria-label="Market Lab Chat">
-  <form method="dialog"><button type="submit">Close chat</button></form>
+  <form method="dialog"><button class="platform-button" type="submit" autofocus>Close chat</button></form>
   <iframe id="chat-frame" title="Market Lab Chat"></iframe>
 </dialog>
 <main class="platform-content" aria-label="Market Lab dashboard">
   <section class="market-overview" id="market-overview" aria-label="Market overview" hidden>
+    <h1>Market overview</h1>
     <div class="overview-strip" id="overview-strip">
-      <article><small>NIFTY</small><strong>—</strong></article>
       <article><small>SENSEX</small><strong>—</strong></article>
       <article><small>GIFT NIFTY</small><strong>—</strong></article>
-      <article><small>NIFTY opening outlook</small><strong>—</strong></article>
-      <article><small>Market sentiment</small><strong>—</strong></article>
+      <article class="overview-outlook"><small>NIFTY opening outlook</small><strong>—</strong></article>
+      <article class="overview-outlook"><small>Market sentiment</small><strong>—</strong></article>
+      <article><small>NIFTY 50</small><strong>—</strong></article>
+      <article><small>NIFTY 500</small><strong>—</strong></article>
+      <article><small>MIDCAP 150</small><strong>—</strong></article>
+      <article><small>SMALLCAP 250</small><strong>—</strong></article>
     </div>
     <details class="overview-details">
       <summary>Global indices and FII/DII flows</summary>
       <p id="overview-status" role="status">Loading market data…</p>
       <div class="overview-columns">
         <div><h2>Global indices</h2><div id="overview-global" class="overview-global"></div></div>
-        <div><h2>FII / DII cash flows</h2><div id="overview-flows"></div>
+        <div><h2>FII / DII cash flows</h2><div id="overview-flows" tabindex="0" role="region" aria-label="FII and DII cash flows table"></div>
         <small>NSE provisional daily figures · NSE, BSE and MSEI combined</small></div>
       </div>
       <p class="overview-method">Opening outlook uses GIFT NIFTY’s move since the last Indian cash close, with a flat band of ±0.35%. Sentiment weights regional equity moves, fresh domestic or offshore cues, and the latest eligible cash flows.</p>
@@ -75,7 +96,6 @@
   <div class="module" id="dividends-host" hidden></div>
   <div class="module" id="long-term-host" hidden></div>
 </main>
-<footer class="platform-footer">For research and paper trading. Market Lab places no orders.</footer>
 <script>
 document.getElementById("market-logout").addEventListener("click", async event => {
   const button = event.currentTarget;

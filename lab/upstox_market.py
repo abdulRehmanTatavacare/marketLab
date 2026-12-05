@@ -44,7 +44,7 @@ def _master(day):
                 keys[symbol], names[symbol] = key, item["name"]
             elif segment == "NSE_FO" and item.get("underlying_type") == "EQUITY":
                 derivatives.add(item.get("underlying_key"))
-    return keys, {symbol: name for symbol, name in names.items() if keys[symbol] in derivatives}
+    return keys, {symbol: name for symbol, name in names.items() if keys[symbol] in derivatives}, names
 
 
 def instruments():
@@ -52,7 +52,7 @@ def instruments():
 
 
 def instrument(symbol):
-    keys, _ = instruments()
+    keys = instruments()[0]
     return keys.get(INDEX_ALIASES.get(symbol, symbol), keys.get(symbol))
 
 

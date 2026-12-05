@@ -1,0 +1,78 @@
+{
+  "first_entry": "2022-12-12",
+  "last_entry": "2026-11-20",
+  "last_exit": "2026-12-04",
+  "symbols": 440,
+  "matched_entries": 5018,
+  "excluded": {
+    "incomplete": 91,
+    "open_above_cap": 51,
+    "open_at_or_below_stop": 1
+  },
+  "starting_capital": 1000000,
+  "position_budget": 100000,
+  "round_trip_cost_pct": 0.341043,
+  "results": [
+    {
+      "sessions": 5,
+      "net_pnl": -30294.490276739933,
+      "net_pct": -3.0294490276739916,
+      "max_drawdown_pct": 23.78242,
+      "filled": 1208,
+      "blocked_cash": 3485,
+      "blocked_symbol": 325,
+      "mean_trade_net_pct": -0.00954908155650015
+    },
+    {
+      "sessions": 10,
+      "net_pnl": 277193.4620796335,
+      "net_pct": 27.719346207963348,
+      "max_drawdown_pct": 20.369068,
+      "filled": 805,
+      "blocked_cash": 3913,
+      "blocked_symbol": 300,
+      "mean_trade_net_pct": 0.6447012890149887
+    }
+  ],
+  "holdout": {
+    "first_entry": "2022-03-25",
+    "last_entry": "2022-04-29",
+    "last_exit": "2022-05-13",
+    "symbols": 58,
+    "matched_entries": 79,
+    "excluded": {
+      "open_above_cap": 1
+    },
+    "starting_capital": 1000000,
+    "position_budget": 100000,
+    "round_trip_cost_pct": 0.341043,
+    "results": [
+      {
+        "sessions": 5,
+        "net_pnl": 38895.753807804664,
+        "net_pct": 3.8895753807804745,
+        "max_drawdown_pct": 5.444398,
+        "filled": 41,
+        "blocked_cash": 28,
+        "blocked_symbol": 10,
+        "mean_trade_net_pct": 0.969507249265374
+      },
+      {
+        "sessions": 10,
+        "net_pnl": 46708.34510032274,
+        "net_pct": 4.6708345100322735,
+        "max_drawdown_pct": 3.544306,
+        "filled": 23,
+        "blocked_cash": 50,
+        "blocked_symbol": 6,
+        "mean_trade_net_pct": 0.8165536960557558
+      }
+    ],
+    "window_start": "2022-03-25",
+    "window_end": "2022-05-10",
+    "mark_end": "2022-05-23",
+    "entry_sessions": 30,
+    "covered_symbols": 387,
+    "eligible_symbols": 413
+  }
+}

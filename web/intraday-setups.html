@@ -2,34 +2,35 @@
 <html lang="en">
 <head><meta charset="utf-8"><title>Intraday setups</title>
 <style>
-:root{display:block;color:#142223;font:14px system-ui,sans-serif}
+:root{display:block;color: var(--desk-text);font:14px var(--desk-body)}
 main{max-width:1080px;margin:auto;padding:32px 20px}
 h1{font-size:clamp(25px,4vw,37px);letter-spacing:-.045em;margin:0}h2{margin:0;font-size:21px}
 p{line-height:1.5;margin:7px 0}header{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
-[role=tablist]{display:flex;gap:4px;border:1px solid #bfcac7;border-radius:12px;padding:4px;background:#e7eeeb}
-button{font:inherit;cursor:pointer;color:#263c35;border:0;background:transparent;border-radius:8px;padding:8px 15px;font-weight:650}
-button[aria-selected=true]{background:#164c40;color:white}button:focus-visible{outline:2px solid #278675;outline-offset:2px}
-[role=tabpanel]{border:1px solid #c6d1cc;border-radius:18px;background:#fff;overflow:hidden}
-.summary{padding:18px 20px;border-bottom:1px solid #dfe7e3}.summary p{color:#415953}
-#setup-bias{display:inline-block;border-radius:6px;background:#e6eeeb;padding:4px 8px;color:#294a41;font-weight:750}
-#setup-bias[data-bias=Bullish]{background:#daefe1;color:#155c39}#setup-bias[data-bias=Bearish]{background:#f5e3df;color:#8a3025}
+[role=tablist]{display:flex;gap:4px;border: 1px solid var(--desk-line);border-radius: 4px;padding:4px;background: var(--desk-up-surface)}
+button{font:inherit;cursor:pointer;color: var(--desk-muted);border:0;background:transparent;border-radius: 4px;padding:8px 15px;font-weight:650}
+button[aria-selected=true]{background: var(--desk-action);color: var(--desk-text)}button:focus-visible{outline:2px solid #278675;outline-offset:2px}
+[role=tabpanel]{border: 1px solid var(--desk-line);border-radius: 4px;background: var(--desk-surface);overflow:hidden}
+.summary{padding:18px 20px;border-bottom: 1px solid var(--desk-line)}.summary p{color: var(--desk-muted)}
+#setup-bias{display:inline-block;border-radius: 4px;background: var(--desk-up-surface);padding:4px 8px;color: var(--desk-jade);font-weight:750}
+#setup-bias[data-bias=Bullish]{background: var(--desk-up-surface);color: var(--desk-jade)}#setup-bias[data-bias=Bearish]{background: var(--desk-down-surface);color: var(--desk-red)}
 #setup-details{padding:18px 20px}dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px;margin:16px 0}
-dl div{background:#eff4f2;border-radius:10px;padding:12px}dt{font-size:12px;color:#445b53}dd{margin:4px 0 0;font-size:17px;font-variant-numeric:tabular-nums;font-weight:720}
-table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:9px 3px;border-bottom:1px solid #e1e9e5;font-variant-numeric:tabular-nums}
-small{color:#476059}details{margin-top:12px;color:#415953}summary{cursor:pointer}
-.replay{margin-top:22px;padding:18px 20px;background:#fff;border:1px solid #c6d1cc;border-radius:18px}
+dl div{background: var(--desk-up-surface);border-radius: 4px;padding:12px}dt{font-size:12px;color: var(--desk-muted)}dd{margin:4px 0 0;font-size:17px;font-variant-numeric:tabular-nums;font-weight:720}
+table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:9px 3px;border-bottom: 1px solid var(--desk-line);font-variant-numeric:tabular-nums}
+small{color: var(--desk-muted)}details{margin-top:12px;color: var(--desk-muted)}summary{cursor:pointer}
+.replay{margin-top:22px;padding:18px 20px;background: var(--desk-surface);border: 1px solid var(--desk-line);border-radius: 4px}
 .replay header{align-items:center;margin-bottom:4px}.replay canvas{width:100%;height:170px;display:block;margin-top:10px}
-.replay select{font:inherit;color:#263c35;background:white;border:1px solid #bfcac7;border-radius:7px;padding:6px}
+.replay select{font:inherit;color: var(--desk-muted);background: var(--desk-surface);border: 1px solid var(--desk-line);border-radius: 4px;padding:6px}
 .replay table th,.replay table td{padding:8px}.replay .table-wrap{overflow:auto}
-.replay .adx-result{min-width:135px}.adx-result small{display:block;margin-top:3px;white-space:nowrap}.replay .loss{color:#9a382d}.replay .profit{color:#166646}
+.replay .adx-result{min-width:135px}.adx-result small{display:block;margin-top:3px;white-space:nowrap}.replay .loss{color: var(--desk-red)}.replay .profit{color: var(--desk-jade)}
 .session-controls,.session-timeline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .session-controls label{display:flex;align-items:center;gap:5px}
-.session-controls input{font:inherit;color:#263c35;border:1px solid #bfcac7;border-radius:7px;padding:6px}
+.session-controls input{font:inherit;color: var(--desk-muted);border: 1px solid var(--desk-line);border-radius: 4px;padding:6px}
 .session-timeline{margin-top:12px}.session-timeline input{flex:1;min-width:120px;accent-color:#164c40}
 .session-timeline output{min-width:80px;font-variant-numeric:tabular-nums}
-.session-primary{background:#164c40;color:white}.session-controls button:not(.session-primary),.session-timeline button:not(.session-primary){background:#eff4f2}
-#setup-session-plan{padding:12px;border-radius:10px;background:#eff4f2}
-</style></head><body>
+.session-primary{background: var(--desk-action);color: var(--desk-text)}.session-controls button:not(.session-primary),.session-timeline button:not(.session-primary){background: var(--desk-up-surface)}
+#setup-session-plan{padding:12px;border-radius: 4px;background: var(--desk-up-surface)}
+</style><link rel="stylesheet" href="/pro-desk.css?v=1">
+</head><body>
 <main>
   <header>
     <div><h1>Intraday options setups</h1><p>Paper trade plans from Upstox quotes and completed five-minute candles.</p></div>

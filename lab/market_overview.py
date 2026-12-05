@@ -15,6 +15,9 @@ from . import upstox_market as up
 GIFT = "GLOBAL_INDEX|SGX NIFTY"
 BENCHMARKS = {
     "NIFTY": ("NSE_INDEX|Nifty 50", 0),
+    "NIFTY 500": ("NSE_INDEX|Nifty 500", 0),
+    "MIDCAP 150": ("NSE_INDEX|NIFTY MIDCAP 150", 0),
+    "SMALLCAP 250": ("NSE_INDEX|NIFTY SMLCAP 250", 0),
     "SENSEX": ("BSE_INDEX|SENSEX", 0),
     "GIFT NIFTY": (GIFT, 120),
 }

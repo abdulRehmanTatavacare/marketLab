@@ -1,0 +1,308 @@
+{
+  "first_entry_session": "2022-03-08",
+  "last_entry_session": "2026-09-02",
+  "last_mark": "2026-12-04",
+  "covered_symbols": 500,
+  "starting_capital": 1000000,
+  "position_budget": 100000,
+  "round_trip_cost_pct": 0.341043,
+  "results": [
+    {
+      "sessions": 5,
+      "net_pct": -20.422987233126875,
+      "net_pnl": -204229.87233126874,
+      "max_drawdown_pct": 37.116557,
+      "filled": 1826,
+      "blocked_cash": 9623,
+      "blocked_symbol": 520,
+      "eligible_entries": 11969,
+      "target_hits": 25,
+      "target_hit_pct": 1.3691128148959475,
+      "median_target_sessions": 4,
+      "skipped": {
+        "outside_entry_range": 13515,
+        "missing_followup": 1149
+      },
+      "exits": {
+        "target": {
+          "count": 25,
+          "net_pnl": 400946.5831372054
+        },
+        "stop": {
+          "count": 187,
+          "net_pnl": -1281161.3900614905
+        },
+        "time_exit": {
+          "count": 1614,
+          "net_pnl": 675984.9345930187
+        }
+      }
+    },
+    {
+      "sessions": 21,
+      "net_pct": 138.01305982549113,
+      "net_pnl": 1380130.5982549111,
+      "max_drawdown_pct": 16.104756,
+      "filled": 938,
+      "blocked_cash": 10552,
+      "blocked_symbol": 777,
+      "eligible_entries": 12267,
+      "target_hits": 38,
+      "target_hit_pct": 4.051172707889126,
+      "median_target_sessions": 13.0,
+      "skipped": {
+        "outside_entry_range": 5966,
+        "missing_followup": 720
+      },
+      "exits": {
+        "target": {
+          "count": 38,
+          "net_pnl": 974525.8141752122
+        },
+        "stop": {
+          "count": 174,
+          "net_pnl": -1736154.723192528
+        },
+        "time_exit": {
+          "count": 726,
+          "net_pnl": 2141759.5072722286
+        }
+      }
+    },
+    {
+      "sessions": 63,
+      "net_pct": 195.0729075801091,
+      "net_pnl": 1950729.0758010913,
+      "max_drawdown_pct": 17.024489,
+      "filled": 400,
+      "blocked_cash": 8323,
+      "blocked_symbol": 716,
+      "eligible_entries": 9439,
+      "target_hits": 41,
+      "target_hit_pct": 10.25,
+      "median_target_sessions": 44,
+      "skipped": {
+        "outside_entry_range": 2294,
+        "missing_followup": 409
+      },
+      "exits": {
+        "target": {
+          "count": 41,
+          "net_pnl": 1584518.5606918777
+        },
+        "stop": {
+          "count": 106,
+          "net_pnl": -1479400.9755796012
+        },
+        "time_exit": {
+          "count": 253,
+          "net_pnl": 1845611.4906888134
+        }
+      }
+    }
+  ],
+  "holdout": {
+    "first_entry_session": "2021-10-25",
+    "last_entry_session": "2021-12-07",
+    "last_mark": "2022-03-07",
+    "covered_symbols": 396,
+    "starting_capital": 1000000,
+    "position_budget": 100000,
+    "round_trip_cost_pct": 0.341043,
+    "results": [
+      {
+        "sessions": 21,
+        "net_pct": -4.670904102051954,
+        "net_pnl": -46709.041020519566,
+        "max_drawdown_pct": 12.487129,
+        "filled": 24,
+        "blocked_cash": 145,
+        "blocked_symbol": 12,
+        "eligible_entries": 181,
+        "target_hits": 2,
+        "target_hit_pct": 8.333333333333334,
+        "median_target_sessions": 12.0,
+        "skipped": {
+          "outside_entry_range": 91,
+          "missing_followup": 1
+        },
+        "exits": {
+          "target": {
+            "count": 2,
+            "net_pnl": 65661.22249402075
+          },
+          "stop": {
+            "count": 7,
+            "net_pnl": -83418.14050139391
+          },
+          "time_exit": {
+            "count": 15,
+            "net_pnl": -28952.12301314646
+          }
+        }
+      },
+      {
+        "sessions": 63,
+        "net_pct": -9.893578798117575,
+        "net_pnl": -98935.7879811757,
+        "max_drawdown_pct": 12.529515,
+        "filled": 14,
+        "blocked_cash": 129,
+        "blocked_symbol": 9,
+        "eligible_entries": 152,
+        "target_hits": 0,
+        "target_hit_pct": 0.0,
+        "median_target_sessions": null,
+        "skipped": {
+          "outside_entry_range": 44,
+          "missing_followup": 1
+        },
+        "exits": {
+          "target": {
+            "count": 0,
+            "net_pnl": 0.0
+          },
+          "stop": {
+            "count": 7,
+            "net_pnl": -107690.58876464827
+          },
+          "time_exit": {
+            "count": 7,
+            "net_pnl": 8754.800783472474
+          }
+        }
+      }
+    ],
+    "entry_sessions": 30,
+    "nifty_filter": [
+      {
+        "sessions": 21,
+        "net_pct": -4.670904102051954,
+        "net_pnl": -46709.041020519566,
+        "max_drawdown_pct": 12.487129,
+        "filled": 24,
+        "blocked_cash": 145,
+        "blocked_symbol": 12,
+        "eligible_entries": 181,
+        "target_hits": 2,
+        "target_hit_pct": 8.333333333333334,
+        "median_target_sessions": 12.0,
+        "skipped": {
+          "outside_entry_range": 91,
+          "missing_followup": 1
+        },
+        "exits": {
+          "target": {
+            "count": 2,
+            "net_pnl": 65661.22249402075
+          },
+          "stop": {
+            "count": 7,
+            "net_pnl": -83418.14050139391
+          },
+          "time_exit": {
+            "count": 15,
+            "net_pnl": -28952.12301314646
+          }
+        }
+      },
+      {
+        "sessions": 63,
+        "net_pct": -9.893578798117575,
+        "net_pnl": -98935.7879811757,
+        "max_drawdown_pct": 12.529515,
+        "filled": 14,
+        "blocked_cash": 129,
+        "blocked_symbol": 9,
+        "eligible_entries": 152,
+        "target_hits": 0,
+        "target_hit_pct": 0.0,
+        "median_target_sessions": null,
+        "skipped": {
+          "outside_entry_range": 44,
+          "missing_followup": 1
+        },
+        "exits": {
+          "target": {
+            "count": 0,
+            "net_pnl": 0.0
+          },
+          "stop": {
+            "count": 7,
+            "net_pnl": -107690.58876464827
+          },
+          "time_exit": {
+            "count": 7,
+            "net_pnl": 8754.800783472474
+          }
+        }
+      }
+    ],
+    "nifty_filter_50": [
+      {
+        "sessions": 21,
+        "net_pct": -6.469120200876843,
+        "net_pnl": -64691.20200876845,
+        "max_drawdown_pct": 11.103567,
+        "filled": 14,
+        "blocked_cash": 110,
+        "blocked_symbol": 5,
+        "eligible_entries": 129,
+        "target_hits": 1,
+        "target_hit_pct": 7.142857142857143,
+        "median_target_sessions": 17,
+        "skipped": {
+          "outside_entry_range": 91,
+          "nifty_trend_block": 52,
+          "missing_followup": 1
+        },
+        "exits": {
+          "target": {
+            "count": 1,
+            "net_pnl": 35378.30554918076
+          },
+          "stop": {
+            "count": 6,
+            "net_pnl": -76806.67294761888
+          },
+          "time_exit": {
+            "count": 7,
+            "net_pnl": -23262.83461033038
+          }
+        }
+      },
+      {
+        "sessions": 63,
+        "net_pct": -6.396755834367029,
+        "net_pnl": -63967.55834367033,
+        "max_drawdown_pct": 10.331911,
+        "filled": 11,
+        "blocked_cash": 91,
+        "blocked_symbol": 9,
+        "eligible_entries": 111,
+        "target_hits": 0,
+        "target_hit_pct": 0.0,
+        "median_target_sessions": null,
+        "skipped": {
+          "outside_entry_range": 44,
+          "nifty_trend_block": 41,
+          "missing_followup": 1
+        },
+        "exits": {
+          "target": {
+            "count": 0,
+            "net_pnl": 0.0
+          },
+          "stop": {
+            "count": 6,
+            "net_pnl": -91264.73751837321
+          },
+          "time_exit": {
+            "count": 5,
+            "net_pnl": 27297.179174702782
+          }
+        }
+      }
+    ]
+  }
+}

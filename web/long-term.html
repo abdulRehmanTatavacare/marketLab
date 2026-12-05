@@ -1,69 +1,260 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Long-Term Research</title></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Long-Term Research</title>
+<style>
+.long-research .long-picks{margin-top:16px}
+.long-research .long-pick-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:12px}
+.long-research .long-pick{border: 1px solid var(--desk-line);border-radius: 4px;padding:12px;min-width:0;overflow-wrap:anywhere}
+.long-research .long-pick dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.long-research .long-pick dt{font-size:12px;color: var(--desk-muted)}
+.long-research .long-pick dd{margin:3px 0 0;font-weight:700;font-variant-numeric:tabular-nums}
+.long-research .long-pick button{margin-top:8px}
+.long-research .company-search{margin:16px 0;display:grid;gap:10px}
+.long-research .company-search label{flex:1 1 220px}
+.long-research .company-search input{min-width:0;width:100%;min-height:42px}
+.long-research .company-search button{min-height:42px}
+.long-research :focus-visible{outline:2px solid #126354;outline-offset:2px}
+.long-research .company-matches{display:grid;gap:5px}
+.long-research .company-matches button{background: var(--desk-up-surface);color: var(--desk-jade);text-align:left;overflow-wrap:anywhere}
+.long-research .company-meta{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.long-research .company-meta h2{margin:0;overflow-wrap:anywhere}
+.long-research .company-sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr));gap:12px;margin-top:14px}
+.long-research .company-section{border: 1px solid var(--desk-line);border-radius: 4px;padding:12px;min-width:0}
+.long-research .company-section ul{padding-inline-start:18px;margin:8px 0 0}
+.long-research .company-section li + li{margin-top:5px}
+.long-research #long-results{overflow-wrap:anywhere}
+.long-research #long-status:empty{display:none}
+.long-research .company-note{background: var(--desk-up-surface);border-radius: 4px;padding:8px 10px}
+@media(max-width:480px){.long-research{padding-inline:12px}.long-research .company-search label{flex-basis:100%}.long-research .company-search input{font-size:16px}}
+</style><link rel="stylesheet" href="/pro-desk.css?v=1">
+</head><body>
 <link rel="stylesheet" href="/research-module.css">
-<main class="research-module">
+<main class="research-module long-research">
   <h1>Long-Term Research</h1>
-  <p>Review a company's earnings, valuation, financial health and risks using the existing Market Lab research.</p>
-  <form id="long-form" class="fields">
-    <label>NSE stock symbol <input id="long-symbol" placeholder="e.g. INFY" required maxlength="24" pattern="[A-Za-z0-9_&amp;\-]+"></label>
-    <button type="submit">Research stock</button>
+  <section class="panel long-picks" aria-labelledby="long-picks-title">
+    <h2 id="long-picks-title">Top 5 picks · 6–12 months</h2>
+    <p id="long-picks-status" role="status">Loading ranked picks…</p>
+    <div id="long-picks-grid" class="long-pick-grid"></div>
+  </section>
+  <form id="long-form" class="panel company-search">
+    <div class="fields">
+      <label>Company name or NSE symbol
+        <input id="long-symbol" type="search" placeholder="e.g. HDFC Bank or INFY" required maxlength="80" autocomplete="off">
+      </label>
+      <button id="long-submit" type="submit">Research stock</button>
+    </div>
+    <div id="long-matches" class="company-matches" aria-label="Matching companies" hidden></div>
   </form>
   <p id="long-status" role="status"></p>
-  <section class="panel" id="long-results" hidden>
-    <h2 id="long-company"></h2>
+  <section class="panel" id="long-results" aria-labelledby="long-company" hidden>
+    <div class="company-meta">
+      <div><h2 id="long-company"></h2><p id="long-identity"></p></div>
+      <span class="tag" id="long-score" hidden></span>
+    </div>
     <p id="long-what"></p>
+    <p id="long-coverage" class="company-note"></p>
     <dl id="long-metrics" class="metrics"></dl>
-    <h3>Earnings and valuation</h3><ul id="long-summary"></ul>
-    <div id="long-swot" class="layout"></div>
-    <p id="long-sources"></p>
+    <section id="long-earnings" class="company-section" hidden>
+      <h3>Valuation and earnings</h3><ul id="long-summary"></ul>
+    </section>
+    <div id="long-swot" class="company-sections"></div>
+    <p><small id="long-sources"></small></p>
   </section>
 </main>
 <script>
 const el = id => document.getElementById(id);
+const input = el("long-symbol"), matches = el("long-matches"), status = el("long-status");
+const results = el("long-results"), submit = el("long-submit");
+const formatNumber = new Intl.NumberFormat("en-IN", {maximumFractionDigits:2});
+const symbolPattern = /^[A-Z0-9][A-Z0-9_&-]{0,23}$/;
+let sequence = 0;
+
 function make(tag, value) {
   const item = document.createElement(tag);
   item.textContent = value;
   return item;
 }
-const number = (value, suffix = "") => Number.isFinite(value) ? value.toLocaleString("en-IN") + suffix : "—";
-el("long-form").addEventListener("submit",async event => {
-  event.preventDefault();
-  const symbol = el("long-symbol").value.trim().toUpperCase();
-  if (!/^[A-Z0-9][A-Z0-9_&-]{0,23}$/.test(symbol)) return;
-  const button = el("long-form").querySelector("button");
-  button.disabled = true;
-  el("long-results").hidden = true;
-  el("long-status").textContent = "Loading research for " + symbol + "…";
-  try {
-    const response = await fetch("/api/research?sym=" + encodeURIComponent(symbol));
-    const data = await response.json();
-    if (!response.ok || data.error) throw new Error(data.error || "Research unavailable.");
-    if (!data.name && !data.results?.length) throw new Error("No company filings found for " + symbol + ".");
-    el("long-company").textContent = (data.name || data.sym) + (data.sector ? " · " + data.sector : "");
-    el("long-what").textContent = typeof data.what === "string" ? data.what : "";
-    el("long-metrics").replaceChildren(...[
-      ["P/E",number(data.pe,"×")],["Peer P/E",number(data.sector_pe,"×")],
-      ["TTM profit (₹ cr)",number(data.ttm?.profit)],["TTM profit growth",number(data.ttm?.g_pat,"%")],
-      ["Debt/equity",number(data.balance?.de,"×")],["Interest cover",number(data.balance?.icr,"×")]
-    ].map(([label,value]) => {
-      const box = make("div","");
-      box.append(make("dt",label),make("dd",value));
-      return box;
-    }));
-    el("long-summary").replaceChildren(...(data.summary || []).map(value => make("li",value)));
-    el("long-swot").replaceChildren(...Object.entries(data.swot || {}).map(([label,values]) => {
-      const box = make("div","");
-      const list = make("ul","");
-      list.append(...values.map(value => make("li",value)));
-      box.append(make("h3",label),list);
-      return box;
-    }));
-    el("long-sources").textContent = (data.sources || []).join(" · ");
-    el("long-results").hidden = false;
-    el("long-status").textContent = "";
-  } catch (error) {
-    el("long-status").textContent = error.message;
-  } finally {
-    button.disabled = false;
+
+async function get(path, query) {
+  const response = await fetch(path + "?" + new URLSearchParams(query));
+  if (!response.ok) throw new Error("Research is temporarily unavailable. Try again.");
+  const data = await response.json();
+  if (data.error) throw new Error(data.error);
+  return data;
+}
+
+function render(data, symbol) {
+  const quarters = (data.results || []).filter(row => row.date && Number.isFinite(row.profit));
+  const latest = quarters.map(row => row.date).sort().at(-1);
+  const hasPrice = Number.isFinite(data.ltp) && data.ltp > 0;
+  const hasMarketCap = Number.isFinite(data.mcap_cr) && data.mcap_cr > 0;
+  if (!hasPrice && !hasMarketCap && !latest) {
+    throw new Error("No current quote or usable filings were returned for " + symbol + ". Check the NSE symbol.");
   }
+  const filingsAge = latest ? (Date.now() - Date.parse(latest)) / 86400000 : Infinity;
+  const hasTTM = Number(data.ttm?.n_q) >= 4 && filingsAge <= 185;
+  el("long-company").textContent = data.name || symbol;
+  el("long-identity").textContent = [symbol,data.sector].filter(Boolean).join(" · ");
+  const score = el("long-score");
+  score.hidden = !hasTTM || !hasPrice || !Number.isFinite(data.total);
+  score.textContent = score.hidden ? "" : "Research score " + formatNumber.format(data.total / 10) + "/10";
+  el("long-what").textContent = data.what || "";
+  const coverage = [
+    latest ? "Latest profit filing in this report covers " + latest : "No usable quarterly profit filings returned",
+    !hasTTM ? "Recent four-quarter earnings are unavailable" : "",
+    data.balance?.as_of ? "Balance ratios as of " + data.balance.as_of : "",
+    Number.isFinite(data.built) && data.built > 0 ? "Report built " + new Date(data.built * 1000)
+      .toLocaleDateString("en-IN", {timeZone:"Asia/Kolkata"}) : ""
+  ];
+  el("long-coverage").textContent = coverage.filter(Boolean).join(" · ");
+  const metrics = [
+    ["Research quote",hasPrice ? data.ltp : null,"","₹"],["Market cap (₹ cr)",hasMarketCap ? data.mcap_cr : null],
+    ["P/E",hasPrice && data.pe > 0 ? data.pe : null,"×"],["Peer P/E",data.sector_pe > 0 ? data.sector_pe : null,"×"],
+    ["TTM profit (₹ cr)",hasTTM ? data.ttm.profit : null],["TTM profit growth",hasTTM ? data.ttm.g_pat : null,"%"],
+    ["Debt/equity",data.balance?.de,"×"],["Interest cover",data.balance?.icr,"×"]
+  ];
+  el("long-metrics").replaceChildren(...metrics.filter(([,value]) => Number.isFinite(value)).map(([label,value,suffix="",prefix=""]) => {
+    const box = make("div","");
+    box.append(make("dt",label),make("dd",prefix + formatNumber.format(value) + suffix));
+    return box;
+  }));
+  const summary = (data.summary || []).slice(1).filter(line =>
+    (hasMarketCap || !line.startsWith("It is a ")) &&
+    (hasTTM || !/^(In the last|Compared with|At today's price)/.test(line)));
+  el("long-earnings").hidden = !summary.length;
+  el("long-summary").replaceChildren(...summary.map(line => make("li",line)));
+  const swot = hasTTM && hasPrice ? Object.entries(data.swot || {}) : [];
+  el("long-swot").replaceChildren(...swot.map(([label,values]) => {
+    const box = make("section","");
+    box.className = "company-section";
+    const list = make("ul","");
+    list.append(...values.map(value => make("li",value)));
+    box.append(make("h3",label),list);
+    return box;
+  }));
+  el("long-sources").textContent = (data.sources || []).join(" · ");
+  results.hidden = false;
+}
+
+async function research(symbol, id, notice = "") {
+  input.value = symbol;
+  matches.hidden = true;
+  status.textContent = "Loading research for " + symbol + "…";
+  const data = await get("/api/research",{sym:symbol});
+  if (id !== sequence) return;
+  render(data,symbol);
+  status.textContent = notice;
+}
+
+function showMatches(rows) {
+  matches.replaceChildren(...rows.map(row => {
+    const button = make("button",row.sym + (row.name ? " · " + row.name : ""));
+    button.type = "button";
+    button.addEventListener("click",() => submitQuery(row.sym,true));
+    return button;
+  }));
+  matches.hidden = false;
+  matches.querySelector("button")?.focus();
+}
+
+async function submitQuery(query, selected = false) {
+  const id = ++sequence;
+  const text = query.trim();
+  const symbol = text.toUpperCase();
+  if (!text) return;
+  submit.disabled = true;
+  matches.hidden = results.hidden = true;
+  status.textContent = "Looking up " + text + "…";
+  try {
+    if (symbol === "HDFC") {
+      await research("HDFCBANK",id,"HDFC Ltd merged into HDFC Bank in July 2023. Showing HDFCBANK.");
+      return;
+    }
+    if (selected) {
+      await research(symbol,id);
+      return;
+    }
+    const rows = (await get("/api/search",{q:text})).filter(row => row.type === "stock");
+    if (id !== sequence) return;
+    const exact = rows.find(row => row.sym === symbol || row.name?.toUpperCase() === symbol);
+    if (exact || rows.length === 1) {
+      await research((exact || rows[0]).sym,id);
+    } else if (rows.length) {
+      showMatches(rows);
+      status.textContent = "Choose a matching company.";
+    } else if (symbolPattern.test(symbol)) {
+      await research(symbol,id);
+    } else {
+      status.textContent = "No matching company found. Try its NSE symbol.";
+    }
+  } catch (error) {
+    if (id === sequence) status.textContent = error.message;
+  } finally {
+    if (id === sequence) submit.disabled = false;
+  }
+}
+
+const pickPrice = value => "₹" + formatNumber.format(value);
+const quoteClock = new Intl.DateTimeFormat("en-IN", {
+  timeZone:"Asia/Kolkata", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit", hourCycle:"h23"
 });
+
+function pickCard(row) {
+  const card = make("article","");
+  card.className = "long-pick";
+  const heading = make("h3",row.symbol + " · " + (row.name || row.symbol));
+  const score = make("span",formatNumber.format(row.score / 10) + "/10");
+  score.className = "tag";
+  const quote = Number.isFinite(row.quote) && row.quote > 0 && Number.isFinite(row.quote_time) && row.quote_time > 0;
+  const levels = make("dl","");
+  for (const [label,value] of [
+    [quote ? "Latest Upstox price" : "Report reference price",pickPrice(quote ? row.quote : row.reference_price)],
+    ["Entry at or below",pickPrice(row.entry_cap)],["Valuation target",pickPrice(row.exit_target)],["Horizon","6–12 months"]
+  ]) {
+    const item = make("div","");
+    item.append(make("dt",label),make("dd",value));
+    levels.append(item);
+  }
+  const entry = quote && row.quote <= row.entry_cap
+    ? "At or below the entry cap on the last quote. Confirm the price and latest results before entry."
+    : "Wait for a price at or below the entry cap and confirm the latest results.";
+  const source = quote ? quoteClock.format(new Date(row.quote_time * 1000)) + " IST"
+    : "Upstox quote unavailable · report dated " + new Date(row.built * 1000).toLocaleDateString("en-IN",{timeZone:"Asia/Kolkata"});
+  const why = "Why it qualifies. Positive trailing profit of ₹" + formatNumber.format(row.profit_cr)
+    + " crore, financial health " + formatNumber.format(row.financial_health) + "/10, and P/E "
+    + formatNumber.format(row.pe) + "× against " + formatNumber.format(row.peer_pe) + "× median for other stocks in its sector.";
+  const button = make("button","Open company report");
+  button.type = "button";
+  button.onclick = () => {
+    el("long-form").scrollIntoView({block:"start"});
+    input.focus({preventScroll:true});
+    submitQuery(row.symbol,true);
+  };
+  card.append(heading,score,levels,make("small",source),make("p",why),make("p",entry),
+    make("p","Exit at the target or reassess if the earnings thesis weakens. Review each quarterly filing and the position by month 12."),button);
+  return card;
+}
+
+let picksLoaded = false;
+async function loadPicks() {
+  const note = el("long-picks-status");
+  try {
+    const {picks} = await get("/api/research/long-term-picks",{});
+    el("long-picks-grid").replaceChildren(...picks.map(pickCard));
+    note.textContent = (picks.length < 5 ? picks.length + " of 5 slots currently qualify. " : "")
+      + "Ranked by research score. Entry caps imply at least 12% upside to the valuation target before costs.";
+    picksLoaded = true;
+  } catch {
+    note.textContent = picksLoaded ? "Showing the last loaded shortlist. Quote refresh unavailable."
+      : "The shortlist is temporarily unavailable.";
+  }
+}
+loadPicks();
+setInterval(() => { if (!document.hidden) loadPicks(); }, 60000);
+
+input.addEventListener("input",() => {
+  sequence++;
+  submit.disabled = false;
+  matches.hidden = results.hidden = true;
+  status.textContent = "";
+});
+el("long-form").addEventListener("submit",event => { event.preventDefault(); submitQuery(input.value); });
 </script></body></html>

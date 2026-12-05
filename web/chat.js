@@ -8,7 +8,7 @@ try {
   if (Array.isArray(saved)) messages = saved.slice(-14);
 } catch {}
 
-const sourceLabels = {market:"Market data", options:"Options reports", compare_options:"Saved options comparison", options_chain:"Upstox options chain", intraday_setups:"NIFTY and SENSEX setups", intraday_pcr:"Intraday PCR archive and replay", research:"Research",
+const sourceLabels = {dividends:"NSE dividend calendar", platform_data:"Market Lab dashboard data", market:"Market data", options:"Options reports", compare_options:"Saved options comparison", options_chain:"Upstox options chain", intraday_setups:"NIFTY and SENSEX setups", intraday_pcr:"Intraday PCR archive and replay", research:"Research",
   signals:"Daily signals", strategy_lab:"Strategy Lab", jobs:"Job status", propose_job:"Job proposal"};
 let configured = false;
 let busy = false;

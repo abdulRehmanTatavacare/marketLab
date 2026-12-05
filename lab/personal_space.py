@@ -1,9 +1,11 @@
 """Market data for Personal Space."""
 import json
+import math
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
+from statistics import median
 from urllib.parse import urlencode
 
 from sx import calendar, market, news, universe
@@ -60,7 +62,18 @@ def ipo_issues(_bucket):
             "price": row.get("issuePrice"), "status": status, "subscription": row.get("noOfTotalMeantcons"),
             "link": "https://www.nseindia.com/market-data/issue-information?" + query,
         }
-    return list(latest.values())
+    for issue in latest.values():
+        try:
+            demand = float(str(issue["subscription"]).replace(",", ""))
+        except (ValueError, TypeError):
+            demand = None
+        if demand is not None and (not math.isfinite(demand) or demand < 0):
+            demand = None
+        issue["demand_score"] = round(min(10, 10 * math.log1p(demand) / math.log(21)), 1) if demand is not None else None
+        issue["listing_view"] = ("Review price band and institutional demand" if demand is not None and demand >= 5
+                                 else "Wait for stronger reported demand" if demand is not None
+                                 else "Await exchange subscription data")
+    return sorted(latest.values(), key=lambda issue: -(issue["demand_score"] or 0))
 
 
 def current_ipos():
@@ -125,19 +138,36 @@ def swing_plans(live):
             trigger = row.get("p_in") if triggered else row.get("trigger")
             if not trigger or not 0 < row["stop"] < trigger < row["target"]:
                 continue
+            upside = 100 * (row["target"] / trigger - 1)
+            if not 5 <= upside <= 10:
+                continue
             eta = history.get("sessions")
             plans.append({
                 "symbol": row["sym"], "state": state, "bar_date": str(bar_date),
                 "entry_date": str(entry_day), "entry_open_passed": triggered and entry_day == today and open_passed,
                 "trigger": trigger, "stop": row["stop"], "target": row["target"],
                 "distance_pct": row.get("dist_pct"),
-                "target_date": str(next_session(entry_day, eta - 1, holidays)) if eta else None,
-                "time_exit": str(next_session(entry_day, 39, holidays)),
+                "target_upside_pct": upside,
+                "review_date": str(next_session(entry_day, 4, holidays)),
+                "target_date": str(next_session(entry_day, eta - 1, holidays)) if eta and eta <= 10 else None,
+                "time_exit": str(next_session(entry_day, 9, holidays)),
             })
+    plans.sort(key=lambda row: (row["state"] != "Triggered", row["distance_pct"] or 0,
+                                -row["target_upside_pct"], row["symbol"]))
+    plans = plans[:5]
+    if plans:
+        try:
+            quotes = upstox_market.quotes([row["symbol"] for row in plans])
+        except OSError:
+            quotes = {}
+        for row in plans:
+            quote = quotes.get(row["symbol"], {})
+            row["quote"] = quote.get("ltp")
+            row["quote_time"] = quote.get("time")
     note = "NIFTY is below its 200-day filter." if not live["mkt_up"] else (
-        "Daily VCP scan · near-trigger stocks are within 2% of their breakout level."
-        if plans else "No fresh confirmed or near-trigger VCP setups.")
-    return {"plans": plans[:12], "note": note, "history": history}
+        "Daily VCP scan · target upside of 5–10% before costs, with a 5-session review and 10-session exit."
+        if plans else "No fresh VCP setups meet the 5–10% target band.")
+    return {"plans": plans, "note": note, "history": history}
 
 
 def research_pool():
@@ -147,8 +177,8 @@ def research_pool():
             continue
         group = sectors.setdefault(row["sector"], [])
         group.append((row["mcap"], symbol))
-    leaders = [max(group) for group in sectors.values()]
-    return [symbol for _, symbol in sorted(leaders, reverse=True)[:12]]
+    leaders = [row for group in sectors.values() for row in sorted(group, reverse=True)[:3]]
+    return [symbol for _, symbol in sorted(leaders, reverse=True)]
 
 
 def cached_report(symbol):
@@ -163,6 +193,7 @@ def cached_report(symbol):
 
 def long_term_picks():
     candidates = []
+    classification = universe.U["cls"]
     for symbol in research_pool():
         doc = cached_report(symbol)
         ttm, scores = doc.get("ttm", {}), doc.get("scores", {})
@@ -170,14 +201,29 @@ def long_term_picks():
                 or scores.get("Valuation") is None or scores.get("Financial health") is None
                 or (doc.get("total") or 0) < 62):
             continue
+        sector = classification[symbol]["sector"]
+        peers = [row["pe"] for key, row in classification.items()
+                 if key != symbol and row.get("sector") == sector and isinstance(row.get("pe"), (int, float))
+                 and math.isfinite(row["pe"]) and row["pe"] > 0]
+        price, pe = doc.get("ltp"), doc.get("pe")
+        peer_pe = median(peers) if len(peers) >= 3 else None
+        if not all(isinstance(value, (int, float)) and math.isfinite(value) and value > 0
+                   for value in (price, pe, peer_pe)):
+            continue
+        target = round(price * min(1.15, peer_pe / pe), 2)
+        entry_cap = round(min(price, target / 1.12), 2)
+        if target <= price:
+            continue
         candidates.append({
             "symbol": symbol, "name": doc.get("name"), "sector": doc.get("sector"),
-            "score": doc["total"], "pe": doc.get("pe"), "peer_pe": doc.get("sector_pe"),
-            "growth": ttm.get("g_pat"), "built": doc["built"],
+            "score": doc["total"], "pe": pe, "peer_pe": peer_pe,
+            "growth": ttm.get("g_pat"), "built": doc["built"], "reference_price": price,
+            "entry_cap": entry_cap, "exit_target": target,
+            "profit_cr": ttm["profit"], "financial_health": scores["Financial health"],
             "strength": doc.get("swot", {}).get("Strengths", [""])[0],
             "monitor": doc.get("swot", {}).get("Weaknesses", ["Review the next quarterly filing."])[0],
         })
-    return sorted(candidates, key=lambda row: (-row["score"], row["symbol"]))[:6]
+    return sorted(candidates, key=lambda row: (-row["score"], row["symbol"]))[:5]
 
 
 def scored_dividends():
@@ -210,7 +256,15 @@ def scored_dividends():
                 score = min(score, 4.9)
         verdict = ("Insufficient data" if score is None else "Worth reviewing" if score >= 7
                    else "Watch" if score >= 5 else "Low priority")
-        rows.append({**row, "score": score, "verdict": verdict, "event_yield": event_yield,
+        # Scenario: ex-date price drops by the full dividend; allow 0.30% for
+        # round-trip friction, 30% dividend tax, and require 0.50% net upside.
+        entry_cap = exit_reference = None
+        if score is not None and fresh and price and row["amount"]:
+            exit_reference = round(price - row["amount"], 2)
+            if exit_reference > 0:
+                entry_cap = math.floor((exit_reference + .7 * row["amount"]) / 1.008 * 100) / 100
+        rows.append({**row, "score": score, "reference_price": price if fresh else None,
+                     "entry_cap": entry_cap, "exit_reference": exit_reference, "verdict": verdict, "event_yield": event_yield,
                      "price_date": str(price_date) if price_date else None})
     return {**result, "dividends": rows}
 

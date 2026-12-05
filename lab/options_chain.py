@@ -107,23 +107,23 @@ def snapshot(symbol, expiry=None):
     return {"symbol": symbol, **CHAINS[symbol].snapshot(expiry)}
 
 
-def for_chat(expiry=None, strike=None, include_history=False):
-    snapshot = FEED.snapshot(expiry)
-    rows = snapshot.pop("rows", [])
-    history = snapshot.pop("pcr_history")
-    snapshot["rows"] = []
+def for_chat(expiry=None, strike=None, include_history=False, *, symbol="NIFTY"):
+    data = snapshot(symbol, expiry)
+    rows = data.pop("rows", [])
+    history = data.pop("pcr_history", [])
+    data["rows"] = []
     if strike is not None:
         if _number(strike) is None or strike <= 0:
             raise ValueError("Enter a positive numeric strike.")
-        snapshot["rows"] = [row for row in rows if row["strike"] == strike]
-        if rows and not snapshot["rows"]:
-            snapshot["strike_note"] = "That exact strike was not found for this expiry."
+        data["rows"] = [row for row in rows if row["strike"] == strike]
+        if rows and not data["rows"]:
+            data["strike_note"] = "That exact strike was not found for this expiry."
     elif rows:
-        spot = snapshot.get("spot") or rows[len(rows) // 2]["strike"]
-        snapshot["rows"] = sorted(sorted(rows, key=lambda row: abs(row["strike"] - spot))[:11],
+        spot = data.get("spot") or rows[len(rows) // 2]["strike"]
+        data["rows"] = sorted(sorted(rows, key=lambda row: abs(row["strike"] - spot))[:11],
                                   key=lambda row: row["strike"])
     if include_history:
-        snapshot["pcr_history"] = history[-30:]
-    snapshot["note"] = "PCR is put OI divided by call OI across all returned strikes for this expiry. " \
+        data["pcr_history"] = history[-30:]
+    data["note"] = "PCR is put OI divided by call OI across all returned strikes for this expiry. " \
                        "The source distinguishes Upstox WebSocket data from Upstox REST quotes. REST quotes have a retrieval time only."
-    return snapshot
+    return data

@@ -1,4 +1,5 @@
 """Local dashboard sessions and MongoDB portfolio storage."""
+import hashlib
 import hmac
 import math
 import os
@@ -37,12 +38,27 @@ def setting(name, default=""):
     return default
 
 
+def has_personal_space(username):
+    return username == "rehman"
+
+
+def owner_password_matches(password):
+    stored = setting("MARKET_LAB_REHMAN_PASSWORD_HASH")
+    try:
+        salt, expected = (bytes.fromhex(value) for value in stored.split(":", 1))
+    except ValueError:
+        return False
+    computed = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000)
+    return hmac.compare_digest(computed, expected)
+
+
 def login(username, password):
     if not isinstance(username, str) or not isinstance(password, str):
         return None
     valid_name = hmac.compare_digest(username.encode(), setting("MARKET_LAB_USERNAME", "admin").encode())
     valid_password = hmac.compare_digest(password.encode(), setting("MARKET_LAB_PASSWORD", "admin").encode())
-    if not (valid_name and valid_password):
+    allowed = owner_password_matches(password) if has_personal_space(username) else valid_name and valid_password
+    if not allowed:
         return None
     token = secrets.token_urlsafe(32)
     if hosted_state.enabled():

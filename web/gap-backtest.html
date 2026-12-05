@@ -2,20 +2,21 @@
 <html lang="en">
 <head><meta charset="utf-8"><title>NIFTY opening gap backtest</title>
 <style>
-:root{color:#18292e;font:14px Inter,system-ui,sans-serif}
+:root{color: var(--desk-text);font:14px var(--desk-body)}
 section{max-width:1260px;margin:auto;padding:24px 18px}
 h1{font-size:clamp(24px,4vw,34px);letter-spacing:-.04em;margin:0}
-h2{font-size:17px;margin:0 0 10px}p{line-height:1.5;color:#50636b}
+h2{font-size:17px;margin:0 0 10px}p{line-height:1.5;color: var(--desk-muted)}
 dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:20px 0}
-dl div,.panel{background:#fff;border:1px solid #d8e2e3;border-radius:12px;padding:14px}
-.panel+.panel{margin-top:12px}dt{color:#50636b;font-weight:600}
+dl div,.panel{background: var(--desk-surface);border: 1px solid var(--desk-line);border-radius: 4px;padding:14px}
+.panel+.panel{margin-top:12px}dt{color: var(--desk-muted);font-weight:600}
 dd{margin:5px 0 0;font-size:23px;font-weight:750;font-variant-numeric:tabular-nums}
 .table-wrap{overflow:auto}
 #gap-inputs,#gap-windows,#gap-bands,#gap-holdout,#gap-forward{margin:18px 0}.panel summary{cursor:pointer;font-weight:650}.panel summary+.table-wrap{margin-top:10px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-td,th{padding:9px;text-align:left;border-bottom:1px solid #e1eaeb}
-thead th{background:#f0f5f5;white-space:nowrap}
-td[data-state="Correct"]{color:#11724e}td[data-state="Incorrect"]{color:#a22d35}
-</style></head>
+td,th{padding:9px;text-align:left;border-bottom: 1px solid var(--desk-line)}
+thead th{background: var(--desk-raised);white-space:nowrap}
+td[data-state="Correct"]{color: var(--desk-jade)}td[data-state="Incorrect"]{color: var(--desk-red)}
+</style><link rel="stylesheet" href="/pro-desk.css?v=1">
+</head>
 <body>
 <section aria-labelledby="gap-report-title">
   <h1 id="gap-report-title">NIFTY opening gap backtest</h1>

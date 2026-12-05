@@ -1,0 +1,23 @@
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap");
+
+:root {
+  --desk-canvas: #0e1113;
+  --desk-surface: #15191c;
+  --desk-raised: #1c2126;
+  --desk-line: #272e35;
+  --desk-text: #f2f0eb;
+  --desk-muted: #9aa4ae;
+  --desk-gold: #e5a93c;
+  --desk-jade: #2ebd85;
+  --desk-red: #e85d5d;
+  --desk-up-surface: #162a24;
+  --desk-down-surface: #321f24;
+  --desk-gold-surface: #312718;
+  --desk-blue: #8eb5ff;
+  --desk-blue-surface: #202a3d;
+  --desk-action: #244e42;
+  --desk-heading: "Space Grotesk", system-ui, sans-serif;
+  --desk-body: "IBM Plex Sans", system-ui, sans-serif;
+  --desk-mono: "JetBrains Mono", monospace;
+  color-scheme: dark;
+}

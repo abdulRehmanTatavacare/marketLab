@@ -1,10 +1,34 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Personal Space</title></head><body>
-<link rel="stylesheet" href="/research-module.css">
-<main class="research-module">
-  <h1>Personal Space</h1>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Personal Space</title><link rel="stylesheet" href="/pro-desk.css?v=1">
+</head><body>
+<link rel="stylesheet" href="/research-module.css?v=3">
+<main class="research-module personal-space">
+  <header class="personal-heading">
+    <h1>Personal Space</h1>
+    <div class="personal-shortcuts" role="group" aria-label="Jump within Personal Space">
+      <button type="button" data-jump="personal-exposure-title">Positions</button>
+      <button type="button" data-jump="personal-lists-title">Manage lists</button>
+      <button type="button" data-jump="personal-swing-title">Swing candidates</button>
+      <button type="button" data-jump="personal-setups-title">Live option setups</button>
+    </div>
+  </header>
 
+  <section class="panel">
+    <h2 id="personal-exposure-title" tabindex="-1">Holdings exposure and stop risk</h2>
+    <p id="personal-holdings-feed" role="status"></p>
+    <p id="personal-exposure-note" role="status"></p>
+    <dl id="personal-exposure-total" class="metrics"></dl>
+    <form id="personal-positions-form">
+      <div class="scroll" tabindex="0" role="region" aria-label="Scrollable positions table"><table aria-label="Positions and exposure">
+        <thead><tr><th>Stock</th><th>Shares</th><th>Avg cost (₹)</th><th>Stop (₹)</th><th>Last quote</th><th>Market value</th><th>Weight</th><th>Unrealized P&amp;L</th><th>Downside to stop</th></tr></thead>
+        <tbody id="personal-positions"></tbody>
+      </table></div>
+      <button id="personal-save-positions" style="margin-top:10px">Save position details</button>
+    </form>
+    <dl id="personal-sectors" class="metrics" aria-label="Sector exposure"></dl>
+    <p><small>Weights use priced positions only. Downside is measured from the last quote to the stop before costs and gaps. Stops already crossed and holdings without a stop are flagged.</small></p>
+  </section>
   <section class="panel personal-lists-panel">
-    <h2>Holdings &amp; lists</h2>
+    <h2 id="personal-lists-title" tabindex="-1">Holdings &amp; lists</h2>
     <p id="personal-list-help">Paste NSE symbols separated by commas, spaces, or new lines.</p>
     <form id="personal-form">
       <div class="personal-list-switcher" role="group" aria-label="Choose a list">
@@ -50,24 +74,9 @@
       <div id="personal-watch-quotes" class="metrics" aria-label="Watchlist quotes"></div>
     </section>
   </section>
-  <section class="panel" style="margin-top:14px">
-    <h2>Holdings exposure and stop risk</h2>
-    <p id="personal-holdings-feed" role="status"></p>
-    <p id="personal-exposure-note" role="status"></p>
-    <dl id="personal-exposure-total" class="metrics"></dl>
-    <form id="personal-positions-form">
-      <div class="scroll"><table aria-label="Positions and exposure">
-        <thead><tr><th>Stock</th><th>Shares</th><th>Avg cost (₹)</th><th>Stop (₹)</th><th>Last quote</th><th>Market value</th><th>Weight</th><th>Unrealized P&amp;L</th><th>Downside to stop</th></tr></thead>
-        <tbody id="personal-positions"></tbody>
-      </table></div>
-      <button id="personal-save-positions" style="margin-top:10px">Save position details</button>
-    </form>
-    <dl id="personal-sectors" class="metrics" aria-label="Sector exposure"></dl>
-    <p><small>Weights use priced positions only. Downside is measured from the last quote to the stop before costs and gaps. Stops already crossed and holdings without a stop are flagged.</small></p>
-  </section>
   <div class="layout">
     <section class="panel">
-      <h2>Swing trade candidates</h2>
+      <h2 id="personal-swing-title" tabindex="-1">Swing trade candidates</h2>
       <p id="personal-swing-note">Loading the swing scan…</p>
       <div id="personal-swing" class="personal-plan-grid"></div>
       <p id="personal-swing-history"></p>
@@ -75,14 +84,14 @@
       <details>
         <summary>40-session VCP position-cap holdout</summary>
         <p id="personal-vcp-confirmation-note" role="status">Loading holdout results…</p>
-        <div class="scroll"><table aria-label="Fresh 40-session VCP alphabetical position-cap comparison">
+        <div class="scroll" tabindex="0" role="region" aria-label="Scrollable position-cap comparison"><table aria-label="Fresh 40-session VCP alphabetical position-cap comparison">
           <thead><tr><th>Position cap</th><th>Net P&amp;L</th><th>Max daily drawdown</th><th>Cash blocks</th><th>Filled / signals</th></tr></thead>
           <tbody id="personal-vcp-confirmation"></tbody>
         </table></div>
       </details>
     </section>
     <section class="panel">
-      <h2>Live option setups</h2>
+      <h2 id="personal-setups-title" tabindex="-1">Live option setups</h2>
       <div class="fields">
         <label>Signal <select id="personal-strategy"><option value="opening-range">5m opening range</option><option value="dow">5m Dow breakout</option><option value="dow-pullback">1m Dow pullback</option></select></label>
       </div>
@@ -338,7 +347,7 @@ async function swing() {
     const data = await request("/api/personal/swing-plans");
     el("swing-note").textContent = data.note;
     const history = data.history;
-    el("swing-history").textContent = data.plans.length && history?.sessions
+    el("swing-history").textContent = data.plans.some(plan => plan.target_date) && history?.sessions
       ? "Target dates use the median " + history.sessions + " trading sessions among historical target hits ("
         + history.hits + " of " + history.sample + " trades). Dates are conditional on entry and reaching the target."
       : "";
@@ -349,8 +358,9 @@ async function swing() {
       const card = planCard(row.symbol, row.state + (confirmed ? " at the " + row.bar_date + " close"
         : " · " + percent(row.distance_pct) + " below trigger"), [
         ["Entry timing",entry], [confirmed ? "Signal close" : "Breakout trigger",fmt(row.trigger)],
-        ["Stop-loss",fmt(row.stop)],["Indicative 3R target",fmt(row.target)],
-        ["Estimated target day",row.target_date || "Unavailable"],["Exit by",row.time_exit]
+        ["Latest Upstox price", fmt(row.quote) + (row.quote_time ? " · " + clock.format(new Date(row.quote_time * 1000)) + " IST" : "")],
+        ["Stop-loss",fmt(row.stop)],["Indicative 3R target",fmt(row.target) + " · " + percent(row.target_upside_pct)],
+        ["Estimated target day",row.target_date || "Unavailable"],["Review on",row.review_date],["Exit by",row.time_exit]
       ]);
       card.append(node("small","Recalculate the target at the actual fill. Skip if the open is at or below the stop or the stop risks more than 25% of entry."));
       return card;
@@ -449,10 +459,15 @@ async function ipos() {
     const {issues} = await request("/api/personal/ipos");
     el("ipo").replaceChildren(...issues.map(row => {
       const multiple = Number(row.subscription);
-      return article(link(row.name,row.link),[row.segment,row.status,row.open && row.close ? row.open + " to " + row.close : "",
-        row.price,multiple > 0 ? number(multiple) + "× reported demand" : ""].filter(Boolean).join(" · "));
+      return planCard(link(row.name,row.link),[row.segment,row.status,row.open && row.close ? row.open + " to " + row.close : "",
+        row.price].filter(Boolean).join(" · "), [
+        ["NSE subscription",row.subscription != null && Number.isFinite(multiple) ? number(multiple) + "×" : "Awaiting data"],
+        ["Demand score",Number.isFinite(row.demand_score) ? number(row.demand_score) + "/10" : "Unrated"],
+        ["Listing review",row.listing_view],
+        ["Long-term review","Read the prospectus for profitability, debt and issue valuation"]
+      ]);
     }));
-    el("ipo-note").textContent = issues.length ? "" : "No current offers returned by NSE.";
+    el("ipo-note").textContent = issues.length ? "NSE demand refreshes every five minutes while this view is open. The score rises logarithmically to 10 at 20×; it measures subscription demand only." : "No current offers returned by NSE.";
   } catch (error) { el("ipo-note").textContent = error.message; }
 }
 let researchSequence = 0;
@@ -484,11 +499,13 @@ async function researchList() {
       ? "Sector leaders ranked on filings, valuation and momentum. Review the next earnings release before acting."
       : "Waiting for fresh filings and valuation data for the sector leaders.";
     el("picks").replaceChildren(...picks.map(row => {
-      const card = planCard(row.symbol + " · " + (row.name || row.symbol), row.sector + " · " + row.score + "/100", [
+      const card = planCard(row.symbol + " · " + (row.name || row.symbol), row.sector + " · " + number(row.score / 10) + "/10", [
         ["P/E vs sector",number(row.pe) + "× vs " + number(row.peer_pe) + "×"],
-        ["TTM profit growth",percent(row.growth)]
+        ["TTM profit growth",percent(row.growth)],
+        ["Research quote",fmt(row.reference_price)],["Entry at or below",fmt(row.entry_cap)],
+        ["Valuation exit target",fmt(row.exit_target)],["Review / exit horizon","6–12 months"]
       ]);
-      card.append(node("p",row.strength),node("p","Monitor · " + row.monitor),
+      card.append(node("p",row.strength),node("p","Reassess at the next filing, on thesis deterioration, or when the valuation target is reached. Monitor " + row.monitor),
         node("small","Research updated " + clock.format(new Date(row.built * 1000)) + " IST"));
       const button = node("button","Research");
       button.type = "button";
@@ -504,16 +521,17 @@ async function dividends() {
   try {
     const data = await request("/api/personal/dividends");
     if (id !== dividendSequence) return;
-    const rows = [...data.dividends].sort((a,b) => Number(lists.income.includes(b.symbol)) - Number(lists.income.includes(a.symbol))
-      || (b.score ?? -1) - (a.score ?? -1));
-    el("div").replaceChildren(...rows.map(row => planCard(link(row.symbol + " · " + row.name,row.link),
+    const rows = [...data.dividends].sort((a,b) => (b.score ?? -1) - (a.score ?? -1));
+    el("div").replaceChildren(...rows.map((row,index) => planCard(link((row.score == null ? "" : (index + 1) + ". ") + row.symbol + " · " + row.name,row.link),
       (Number.isFinite(row.score) ? number(row.score) + "/10 · " : "") + row.verdict
         + (lists.income.includes(row.symbol) ? " · Shortlisted" : ""), [
         ["Declared payout",fmt(row.amount) + " per share"],["Event yield",percent(row.event_yield)],
-        ["Last eligible buy",row.last_buy],["Sell from",row.sell_from],
+        ["Reference price",fmt(row.reference_price) + (row.price_date ? " · " + row.price_date : "")],
+        ["Maximum entry (scenario)",fmt(row.entry_cap)],["Minimum exit for that entry",fmt(row.exit_reference)],
+        ["Last eligible buy",row.last_buy],["Eligible exit from",row.sell_from],
         ["Expected payout",row.pay_by || "Unannounced"]
       ])));
-    el("div-note").textContent = rows.length ? "" : "No upcoming declared dividends match this view.";
+    el("div-note").textContent = rows.length ? "The entry cap assumes the price falls by the full dividend, 0.30% round-trip costs and 30% dividend tax. It targets 0.50% net if the exit price is achieved. Skip when the entry cap is unavailable or the stock is above it." : "No upcoming declared dividends match this view.";
   } catch (error) { if (id === dividendSequence) el("div-note").textContent = error.message; }
 }
 async function savePortfolio(next, status) {
@@ -547,6 +565,14 @@ function nextSymbols(key) {
   }
   return symbols;
 }
+el("exposure-title").closest(".personal-space").querySelector(".personal-shortcuts").addEventListener("click", event => {
+  const id = event.target.closest("[data-jump]")?.dataset.jump;
+  if (!id) return;
+  const heading = el(id.slice("personal-".length));
+  heading.focus({preventScroll: true});
+  heading.scrollIntoView({block: "start"});
+});
+
 const listButtons = [...el("form").querySelectorAll("[data-personal-list]")];
 for (const button of listButtons) {
   button.addEventListener("click", () => {

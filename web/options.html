@@ -6,34 +6,35 @@
 <title>NIFTY Options Backtest</title>
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 <style>
-:root{color-scheme:light}
-html,body{margin:0;background:#edf0f3;color:#141a26;font:13px Inter,system-ui,sans-serif}
+:root{color-scheme:dark}
+html,body{margin:0;background: var(--desk-raised);color: var(--desk-text);font:13px var(--desk-body)}
 *{box-sizing:border-box}
 main{padding:16px 22px 26px}
-h1{margin:0;font:700 30px "Barlow Condensed",sans-serif}
-h1 span{color:#17603a}
-h2{margin:0;font:700 21px "Barlow Condensed",sans-serif}
-p{margin:5px 0;color:#525e73;line-height:1.5}
-.section{margin-top:12px;padding:14px;background:#fff;border:1px solid #d9dee6;border-radius:10px}
+h1{margin:0;font:700 30px var(--desk-heading)}
+h1 span{color: var(--desk-jade)}
+h2{margin:0;font:700 21px var(--desk-heading)}
+p{margin:5px 0;color: var(--desk-muted);line-height:1.5}
+.section{margin-top:12px;padding:14px;background: var(--desk-surface);border: 1px solid var(--desk-line);border-radius: 4px}
 .header{display:flex;justify-content:space-between;align-items:baseline;gap:8px 16px;flex-wrap:wrap}
 .scroll{overflow:auto}
 .ledger{max-height:480px}
 table{width:100%;border-collapse:collapse;white-space:nowrap}
-th,td{padding:9px 8px;text-align:right;border-bottom:1px solid #edf0f3}
-th{position:sticky;top:0;background:#fff;color:#525e73;font-size:11px}
+th,td{padding:9px 8px;text-align:right;border-bottom: 1px solid var(--desk-line)}
+th{position:sticky;top:0;background: var(--desk-surface);color: var(--desk-muted);font-size:11px}
 th:first-child,td:first-child{text-align:left}
 td{font-variant-numeric:tabular-nums}
-.positive{color:#17603a}.negative{color:#a52a42}
+.positive{color: var(--desk-jade)}.negative{color: var(--desk-red)}
 label{font-weight:600}
-select,button{font:inherit;color:inherit;background:#fff;border:1px solid #aeb8c7;border-radius:6px;padding:6px 9px;margin:4px 0}
+select,button{font:inherit;color:inherit;background: var(--desk-surface);border: 1px solid var(--desk-line);border-radius: 4px;padding:6px 9px;margin:4px 0}
 button{cursor:pointer}button:focus-visible,select:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
-.equity-chart{height:310px;margin-top:10px}.legend{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:8px;color:#525e73;font-variant-numeric:tabular-nums}.legend span{white-space:nowrap}.legend i{display:inline-block;width:12px;height:3px;margin:0 5px 3px 0;background:var(--series-color)}
-#comparison-rows .baseline th,#comparison-rows .baseline td,#windows-rows .baseline td{background:#edf3f8;border-top:2px solid #d9dee6}
+.equity-chart{height:310px;margin-top:10px}.legend{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:8px;color: var(--desk-muted);font-variant-numeric:tabular-nums}.legend span{white-space:nowrap}.legend i{display:inline-block;width:12px;height:3px;margin:0 5px 3px 0;background:var(--series-color)}
+#comparison-rows .baseline th,#comparison-rows .baseline td,#windows-rows .baseline td{background: var(--desk-raised);border-top: 2px solid var(--desk-line)}
 #comparison-rows th:first-child{text-align:left}
 .controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-details{margin-top:12px;color:#525e73}summary{cursor:pointer;font-weight:600}
+details{margin-top:12px;color: var(--desk-muted)}summary{cursor:pointer;font-weight:600}
 table details{margin:0}table details p{white-space:normal;max-width:240px}
 </style>
+<link rel="stylesheet" href="/pro-desk.css?v=1">
 </head>
 <body>
 <main aria-labelledby="options-title">
@@ -137,8 +138,8 @@ function renderEquity(data, results) {
   byId("equity-baseline").textContent = `Each strategy starts at ${money.format(data.initial_equity)}`;
   const chart = LightweightCharts.createChart(container, {
     autoSize: true,
-    layout: {background: {color:"#ffffff"}, textColor:"#525e73"},
-    grid: {vertLines:{color:"#edf0f3"}, horzLines:{color:"#edf0f3"}},
+    layout: {background: {color:"#15191c"}, textColor:"#9aa4ae"},
+    grid: {vertLines:{color:"#272e35"}, horzLines:{color:"#272e35"}},
     rightPriceScale: {borderColor:"#d9dee6"},
     timeScale: {borderColor:"#d9dee6"},
     localization: {priceFormatter: value => money.format(value)},

@@ -26,6 +26,7 @@ from lab import live as LV
 from lab import chat_service as CHAT
 from lab import options_chain as CHAIN
 from lab import upstox_oauth as UPSTOX_OAUTH
+from lab import upstox_market as UPSTOX_MARKET
 from lab import intraday_pcr as INTRADAY_PCR
 from lab import gap_backtest as GAP_BACKTEST
 from lab import gap_tracking as GAP_TRACKING
@@ -311,6 +312,14 @@ def stock_view(sym):
     sym = sym.upper()
     c = U.U["cls"].get(sym) or {}
     row = stock_row(sym, c)
+    quote = L.price(sym)
+    if row["ltp"] is None:
+        try:
+            quote = UPSTOX_MARKET.quotes([sym]).get(sym, {})
+        except (OSError, OVERVIEW.ConnectionError, ValueError, KeyError):
+            quote = {}
+        if quote:
+            row.update(ltp=r2(quote.get("ltp")), pct=r2(quote.get("pct")))
     sec = next((x for x in U.SECTORS if sym in sec_members(x)), None)
     peers = []
     if sec:
@@ -344,23 +353,36 @@ def stock_view(sym):
         lines["m3"] = {"stock": r2(ret(h["close"], 63)), "sector": r2(sector_move(sec, "m3")) if sec else None, "nifty": r2(nifty_move("m3"))}
     news = N.stock(sym, c.get("name"))
     vol60 = st.get("vol60")
+    volume = quote.get("volume")
     return {"sym": sym, "row": row, "cls": {k: c.get(k) for k in ("sector", "industry", "basic", "pe", "mcap", "delivery", "high52", "low52", "name")},
             "sector": sec and {"name": sec["name"], "index": sec["index"]}, "peers": sorted(peers, key=lambda p: -(p["pct"] or -99)),
             "against": against, "rank": rank, "lines": lines, "news": news,
-            "volume": {"today": q.get("volume"), "normal": r2(vol60), "ratio": r2((q.get("volume") or 0) / vol60) if vol60 else None},
+            "volume": {"today": volume, "normal": r2(vol60), "ratio": r2(volume / vol60) if volume is not None and vol60 else None},
             "delivery": c.get("delivery"), "dma50": r2(st.get("dma50")),
             "chart": rel_chart(h["close"] if h is not None else None, nifty_hist(), news)}
 
 
 def search(q):
     q = q.strip().upper()
-    out = [{"type": "sector", "name": s["name"]} for s in U.SECTORS if q in s["name"].upper()]
-    for s, c in U.U["cls"].items():
-        if q in s or q in (c.get("name") or "").upper():
-            out.append({"type": "stock", "sym": s, "name": c.get("name"), "pct": L.price(s).get("pct")})
-        if len(out) > 14:
-            break
-    return out
+    if not q:
+        return []
+    matches = []
+    for sector in U.SECTORS:
+        name = sector["name"]
+        if q in name.upper():
+            matches.append((1 if name.upper() == q else 3, name, {"type": "sector", "name": name}))
+    names = {}
+    try:
+        names.update(UPSTOX_MARKET.instruments()[2])
+    except (OSError, OVERVIEW.ConnectionError, ValueError, KeyError):
+        pass
+    names.update({symbol: row["name"] for symbol, row in U.U["cls"].items() if row.get("name")})
+    for symbol, name in names.items():
+        if q in symbol or q in name.upper():
+            rank = 0 if q == symbol else 2 if symbol.startswith(q) else 3
+            matches.append((rank, symbol, {"type": "stock", "sym": symbol, "name": name,
+                                            "pct": L.price(symbol).get("pct")}))
+    return [row for _, _, row in sorted(matches, key=lambda match: match[:2])[:15]]
 
 
 def chart(sym, tf):
@@ -404,8 +426,103 @@ def platform_status():
             "time": L.S["time"], "classified": len(U.U["cls"]), "history": len(U.U["hist"])}
 
 
+def long_term_quote_picks():
+    picks = PERSONAL.long_term_picks()
+    try:
+        quotes = PERSONAL.portfolio_quotes(",".join(row["symbol"] for row in picks)) if picks else {}
+    except (OSError, OVERVIEW.ConnectionError):
+        quotes = {}
+    for row in picks:
+        quote = quotes.get(row["symbol"], {})
+        row["quote"] = quote.get("ltp")
+        row["quote_time"] = quote.get("time")
+    return {"picks": picks}
+
+
+def chat_dividends(query=None, queries=None):
+    if queries is not None and (not isinstance(queries, list) or len(queries) > 10):
+        raise ValueError("Enter up to 10 NSE symbols or company names.")
+    requested = [*([query] if query is not None else []), *(queries or [])]
+    if any(not isinstance(item, str) or len(item) > 80 for item in requested):
+        raise ValueError("Enter an NSE symbol or company name.")
+    terms = list(dict.fromkeys(item.strip().casefold() for item in requested if item.strip()))
+    watch = PERSONAL.scored_dividends()
+    rows = watch["dividends"]
+    unmatched = []
+    if terms:
+        selected = {}
+        for term in terms:
+            matches = [row for row in rows if term == row["symbol"].casefold()]
+            if not matches:
+                matches = [row for row in rows if term in (row["name"] or "").casefold()]
+            if not matches:
+                unmatched.append(term)
+            for row in matches:
+                selected[(row["symbol"], row["ex_date"])] = row
+        rows = list(selected.values())
+
+    rows_to_show = rows[:30]
+    try:
+        quotes = UPSTOX_MARKET.quotes(list(dict.fromkeys(row["symbol"] for row in rows_to_show))) if rows_to_show else {}
+    except (OSError, OVERVIEW.ConnectionError):
+        quotes = {}
+
+    dividends = []
+    for row in rows_to_show:
+        quote = quotes.get(row["symbol"], {})
+        price, stamp = quote.get("ltp"), quote.get("time")
+        dividends.append({
+            **row,
+            "upstox_price": price,
+            "upstox_quote_at": datetime.fromtimestamp(stamp, M.IST).isoformat() if stamp else None,
+            "upstox_event_yield_pct": round(100 * row["amount"] / price, 3)
+            if price and price > 0 and row["amount"] is not None else None,
+        })
+    return {**watch, "dividends": dividends, "matches": len(rows), "unmatched_queries": unmatched,
+            "coverage": "Dividend Watch uses upcoming NSE corporate actions, up to 90 days.",
+            "eligibility": "last_buy is the last eligible buy session. sell_from is the earliest eligible sale date.",
+            "payment_date": "pay_by is an announced payment deadline, unless the filing explicitly gives an exact date.",
+            "scenario": "Dividend Watch entry cap and exit reference use a full dividend ex-date price drop, "
+                        "0.30% round-trip costs, 30% dividend tax and 0.50% minimum net upside. "
+                        "event_yield uses the Watch reference price. upstox_event_yield_pct uses the latest Upstox trade."}
+
+
 def chat_tool(name, args):
     view = args.get("view")
+    if name == "dividends":
+        return chat_dividends(args.get("query"), args.get("queries"))
+    if name == "platform_data":
+        if view == "overview":
+            return {"source": "/api/market/overview", **OVERVIEW.snapshot()}
+        if view == "events":
+            calendar = CAL.upcoming(M.now_ist())
+            return {"source": "/api/market/events", **calendar,
+                    "headlines": (sector_headlines() or N.market())[:12]}
+        if view == "ipos":
+            return {"source": "NSE current issues", **PERSONAL.current_ipos()}
+        if view == "long_term":
+            return {"source": "/api/research/long-term-picks", **long_term_quote_picks()}
+        if view == "gap_tracking":
+            return {"source": "/api/market/gap-tracking", "data": GAP_TRACKING.status()}
+        if view == "forward_paper":
+            if HOSTED.enabled():
+                BRIDGE.sync_reports(live_only=True)
+            return {"source": "/api/options/setups/forward-paper", "data": FORWARD_PAPER.stats()}
+        reports = {
+            "sector_vcp": ROOT / "web" / "sector-swing-backtest.json",
+            "sector_momentum": ROOT / "web" / "sector-momentum-backtest.json",
+            "gap_backtest": GAP_BACKTEST.OUTPUT,
+        }
+        path = reports.get(view)
+        if path is None:
+            raise ValueError("Choose a supported platform data source.")
+        if not path.exists():
+            return {"error": "No saved report is available yet."}
+        data = json.loads(path.read_text())
+        if isinstance(data, dict):
+            # Keep report summaries and the latest rows of large daily series.
+            data = {key: value[-20:] if isinstance(value, list) else value for key, value in data.items()}
+        return {"source": path.name, "data": data}
     if name == "jobs":
         return {"jobs": CHAT_JOBS.list()}
     if name in ("options", "compare_options"):
@@ -420,7 +537,8 @@ def chat_tool(name, args):
     if name == "intraday_pcr":
         return INTRADAY_PCR.status()
     if name == "options_chain":
-        return CHAIN.for_chat(args.get("expiry"), args.get("strike"), args.get("include_history") is True)
+        return CHAIN.for_chat(args.get("expiry"), args.get("strike"), args.get("include_history") is True,
+                              symbol=args.get("symbol", "NIFTY"))
     if name == "market":
         if view in (None, "status"):
             snapshot = F.snapshot(paths=False)
@@ -430,7 +548,8 @@ def chat_tool(name, args):
                     "feed_errors": snapshot["errors"]}
         if view == "quote":
             sym = CHAT.symbol(args.get("symbol"))
-            return {"source": "/api/sm/quote", "symbol": sym, **F.quote(sym)}
+            return {"source": "Upstox equity/index quote", "symbol": sym,
+                    "market_status": M.market_status(), "timestamp_unit": "Unix seconds", **F.quote(sym)}
         if view == "chart":
             sym, interval = CHAT.symbol(args.get("symbol")), args.get("interval", "1d")
             if interval not in ("1m", "5m", "15m", "60m", "1d"):
@@ -582,6 +701,8 @@ class Handler(SimpleHTTPRequestHandler):
         username = ACCOUNTS.user(self.session_token())
         if path != "/api/auth/login" and not username:
             return self.send_json({"error": "Sign in to Market Lab."}, 401)
+        if path.startswith("/api/personal/") and not ACCOUNTS.has_personal_space(username):
+            return self.send_json({"error": "Personal Space is private."}, 403)
         if path == "/api/auth/logout":
             ACCOUNTS.logout(self.session_token())
             return self.send_json({"ok": True}, cookie=self.session_cookie("", 0))
@@ -856,6 +977,10 @@ class Handler(SimpleHTTPRequestHandler):
             if self.login_page(u.path):
                 return super().do_GET()
             return self.send_json({"error": "Sign in to Market Lab."}, 401)
+        if u.path == "/api/auth/me":
+            return self.send_json({"personal_space": ACCOUNTS.has_personal_space(username)})
+        if (u.path.startswith("/api/personal/") or u.path == "/personal.html") and not ACCOUNTS.has_personal_space(username):
+            return self.send_json({"error": "Personal Space is private."}, 403)
         try:
             if HOSTED.enabled() and u.path.startswith("/api/"):
                 refresh_hosted()
@@ -887,6 +1012,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(F.chart(q.get("sym", "NIFTY").upper(), q.get("tf", "5m")))
             if u.path == "/api/sm/quote":
                 return self.send_json(F.quote(q.get("sym", "NIFTY").upper()))
+            if u.path == "/api/research/long-term-picks":
+                return self.send_json(long_term_quote_picks())
             # Research note under the stock chart
             if u.path == "/api/research":
                 sym = q.get("sym", "").upper()

@@ -5,20 +5,40 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in · Market Lab</title>
 <style>
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap");
+:root {
+  --desk-canvas: #0e1113;
+  --desk-surface: #15191c;
+  --desk-line: #272e35;
+  --desk-text: #f2f0eb;
+  --desk-gold: #e5a93c;
+  --desk-red: #e85d5d;
+  --desk-action: #244e42;
+  --desk-heading: "Space Grotesk", system-ui, sans-serif;
+  --desk-body: "IBM Plex Sans", system-ui, sans-serif;
+  color-scheme: dark;
+}
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #eaf1f0; color: #172b31; font: 16px system-ui, sans-serif; }
-main { width: min(100%, 420px); background: white; padding: 32px; border: 1px solid #cfdddb; border-radius: 20px; box-shadow: 0 20px 55px #123b3520; }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--desk-canvas); color: var(--desk-text); font: 16px var(--desk-body); }
+main { width: min(100%, 420px); background: var(--desk-surface); padding: 32px; border: 1px solid var(--desk-line); border-radius: 4px; box-shadow: 0 20px 55px #123b3520; }
 h1 { margin: 0 0 24px; letter-spacing: -.04em; }
 form, label { display: grid; gap: 8px; }
 form { gap: 16px; }
-input, button { padding: 12px; border-radius: 8px; border: 1px solid #a8bfbc; font: inherit; }
-button { background: #104f46; color: white; cursor: pointer; font-weight: 650; }
-#status { color: #a02331; margin-bottom: 0; }
+input, button { padding: 12px; border-radius: 4px; border: 1px solid var(--desk-line); font: inherit; }
+button { background: var(--desk-action); color: var(--desk-text); cursor: pointer; font-weight: 650; }
+#status { color: var(--desk-red); margin-bottom: 0; }
 #status:empty { display: none; }
+main { border-top: 2px solid var(--desk-gold); }
+h1 { font-family: var(--desk-heading); }
+.desk-wordmark { color: var(--desk-text); font-weight: 700; margin: 0 0 22px; }
+.desk-wordmark span { color: var(--desk-gold); margin-left: .4em; }
+button { background: var(--desk-gold); color: var(--desk-canvas); }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--desk-gold); outline-offset: 2px; }
 </style>
 </head>
 <body><main>
-<h1>Sign in to Market Lab</h1>
+<p class="desk-wordmark">Market Lab <span>Pro Desk</span></p>
+<h1>Sign in</h1>
 <form method="post" action="/api/auth/login">
 <input type="hidden" name="return_to">
 <label>Username <input name="username" autocomplete="username" required maxlength="128"></label>
