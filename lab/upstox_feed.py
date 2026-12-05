@@ -30,27 +30,27 @@ TOKEN_NAMES = ("UPSTOX_ANALYTICS_TOKEN", "UPSTOX_ACCESS_TOKEN")
 LOG = logging.getLogger(__name__)
 
 
-def access_token():
-    oauth_token = upstox_oauth.access_token()
-    if oauth_token:
-        return oauth_token
-    for name in TOKEN_NAMES:
-        value = os.getenv(name, "").strip()
-        if value:
-            return value
-    for file in (ROOT / ".env.local", ROOT / ".env"):
+def read_tokens():
+    values = {}
+    for file in (ROOT / ".env", ROOT / ".env.local"):
         try:
-            values = {}
             for line in file.read_text().splitlines():
                 name, sep, value = line.strip().removeprefix("export ").partition("=")
                 if sep and name.strip() in TOKEN_NAMES:
                     values[name.strip()] = value.strip().strip("'\x22")
-            for name in TOKEN_NAMES:
-                if values.get(name):
-                    return values[name]
         except OSError:
             continue
-    return ""
+    analytics, manual = (os.getenv(name, "").strip() or values.get(name, "") for name in TOKEN_NAMES)
+    if analytics:
+        yield analytics
+    oauth = upstox_oauth.access_token()
+    for token in dict.fromkeys((oauth, manual)):
+        if token and token != analytics:
+            yield token
+
+
+def access_token():
+    return next(read_tokens(), "")
 
 
 def _get(path, token):
@@ -263,15 +263,13 @@ class UpstoxStream:
             with_socket.close(timeout=1)
 
     def run(self):
-        rejected = None
+        rejected = set()
         while True:
-            token = access_token()
+            tokens = list(read_tokens())
+            rejected.intersection_update(tokens)
+            token = next((candidate for candidate in tokens if candidate not in rejected), None)
             if not token:
-                self._state("token_required")
-                time.sleep(10)
-                continue
-            if token == rejected:
-                self._state("token_rejected")
+                self._state("token_rejected" if tokens else "token_required")
                 time.sleep(10)
                 continue
             if not market.is_open():
@@ -288,7 +286,7 @@ class UpstoxStream:
                     # A provider access block requires intervention, not reconnects.
                     return
                 if state == "token_rejected":
-                    rejected = token
+                    rejected.add(token)
                 elif error.code == 429:
                     time.sleep(60)
             except (OSError, ValueError, KeyError, TypeError, DecodeError, urllib3.exceptions.HTTPError,

@@ -395,3 +395,23 @@ Check `/auth/upstox/callback` on the production domain without an OAuth code
 before changing the registered callback. A Market Lab missing-state response
 confirms routing. To perform a token exchange, the production runtime's
 `UPSTOX_REDIRECT_URI` must exactly match the callback registered in Upstox.
+
+### Deploy production from main
+
+The **Deploy Market Lab to Vercel** GitHub workflow runs when a commit lands on
+`main`, including a merged pull request. It sends the committed source to the
+existing Vercel project so Vercel can build the dashboard and market-data daemon
+from `vercel.json`.
+
+Add the following repository secrets under **Settings → Secrets and variables →
+Actions** before the first deploy.
+
+- `VERCEL_TOKEN` is an access token for the account or team that owns the production project.
+- `VERCEL_ORG_ID` is that account or team's ID.
+- `VERCEL_PROJECT_ID` is the ID of the existing Market Lab project.
+
+Keep the application credentials, such as MongoDB and Upstox, in the Vercel
+project's production environment. If Vercel is also configured to deploy this
+repository directly on pushes to `main`, disable that Git trigger to avoid two
+production deployments per push. After adding the secrets, run the workflow
+manually from `main` to deploy the tip without another commit.

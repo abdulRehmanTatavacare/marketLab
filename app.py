@@ -10,6 +10,7 @@ import time
 import sys
 from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -537,6 +538,10 @@ def chat_tool(name, args):
     if name == "intraday_pcr":
         return INTRADAY_PCR.status()
     if name == "options_chain":
+        if args.get("side"):
+            chart = CHAIN.strike_chart(args.get("symbol", "NIFTY"), args.get("expiry"), args.get("strike"),
+                                       args["side"], args.get("interval", "5m"))
+            return {**chart, "candles": chart["candles"][-60:]}
         return CHAIN.for_chat(args.get("expiry"), args.get("strike"), args.get("include_history") is True,
                               symbol=args.get("symbol", "NIFTY"))
     if name == "market":
@@ -806,7 +811,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"recorded": True})
             if path == "/api/chat/jobs":
                 return self.send_json({"job": CHAT_JOBS.start(payload.get("action"))}, 202)
-            return self.send_json(CHAT.respond(payload, chat_tool))
+            try:
+                reply = CHAT.respond(payload, chat_tool)
+            except (ValueError, TypeError, KeyError, UnicodeError) as error:
+                CHAT.LOG.error("Chat response could not be processed (%s)", type(error).__name__)
+                return self.send_json({"error": "Market Lab could not process the chat response. Try again."}, 502)
+            return self.send_json(reply)
         except ACCOUNTS.PyMongoError:
             return self.send_json({"error": "Portfolio storage is unavailable. Check MongoDB configuration and connectivity."}, 503)
         except CHAT.ChatError as error:
@@ -1072,6 +1082,18 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json({"error": str(error)}, 400)
             if u.path == "/api/options/chain/events":
                 return self.stream_option_chain()
+            if u.path == "/api/options/strike-chart":
+                try:
+                    return self.send_json(CHAIN.strike_chart(q.get("symbol", "NIFTY"), q.get("expiry"),
+                                                            q.get("strike"), q.get("side"), q.get("interval", "5m")))
+                except ValueError as error:
+                    return self.send_json({"error": str(error)}, 400)
+                except HTTPError as error:
+                    message = ("Upstox rejected the market-data credentials. Check the Analytics Token or reconnect."
+                               if error.code in (401, 403) else "Upstox candle data is temporarily unavailable.")
+                    return self.send_json({"error": message}, 502)
+                except (OSError, OVERVIEW.ConnectionError):
+                    return self.send_json({"error": "Upstox candle data is temporarily unavailable."}, 503)
             if u.path == "/api/options/chain":
                 try:
                     return self.send_json(CHAIN.snapshot(q.get("symbol", "NIFTY").upper(), q.get("expiry")))

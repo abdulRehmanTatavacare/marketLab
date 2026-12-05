@@ -4,11 +4,12 @@ import json
 from datetime import timedelta
 from functools import lru_cache
 from urllib.parse import quote, urlencode
+from urllib.error import HTTPError
 
 import pandas as pd
 
 from sx import market
-from .upstox_feed import _get, access_token
+from .upstox_feed import _get, read_tokens
 from .upstox_oauth import HTTP
 
 INDEX_ALIASES = {
@@ -57,10 +58,17 @@ def instrument(symbol):
 
 
 def request(path):
-    token = access_token()
-    if not token:
-        raise OSError("Configure an Upstox market-data token.")
-    return _get(path, token)
+    rejected = None
+    for token in read_tokens():
+        try:
+            return _get(path, token)
+        except HTTPError as error:
+            if error.code not in (401, 403):
+                raise
+            rejected = error
+    if rejected:
+        raise rejected
+    raise OSError("Configure an Upstox market-data token.")
 
 
 def quotes(symbols):
@@ -89,7 +97,10 @@ def quotes(symbols):
 
 
 def candles(symbol, interval, days, include_today=True, *, through=None):
-    key = instrument(symbol)
+    return instrument_candles(instrument(symbol), interval, days, include_today, through=through)
+
+
+def instrument_candles(key, interval, days, include_today=True, *, through=None):
     columns = ["open", "high", "low", "close", "volume"]
     if not key:
         return pd.DataFrame(columns=columns, index=pd.DatetimeIndex([], tz="UTC"))

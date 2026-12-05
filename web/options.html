@@ -33,6 +33,8 @@ button{cursor:pointer}button:focus-visible,select:focus-visible{outline:2px soli
 .controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 details{margin-top:12px;color: var(--desk-muted)}summary{cursor:pointer;font-weight:600}
 table details{margin:0}table details p{white-space:normal;max-width:240px}
+.chart-question{margin-block:8px;border:1px solid var(--desk-gold);border-radius:4px;background:var(--desk-gold-surface);color:var(--desk-gold);padding:6px 10px;cursor:pointer}
+.chart-question[hidden]{display:none}
 </style>
 <link rel="stylesheet" href="/pro-desk.css?v=1">
 </head>
@@ -87,6 +89,7 @@ table details{margin:0}table details p{white-space:normal;max-width:240px}
         <p id="equity-baseline"></p>
       </div>
       <div id="equity-legend" class="legend"></div>
+      <button type="button" class="chart-question" id="ask-report-chart">Ask about this chart</button>
       <div id="equity-chart" class="equity-chart" aria-label="Daily closing equity for the four strategies"></div>
       <p id="drawdown-detail" role="status"></p>
     </section>
@@ -342,6 +345,7 @@ async function showBacktest() {
 showBacktest().catch(error => {
   byId("coverage").textContent = error.message;
 });
+document.getElementById("ask-report-chart").onclick = () => window.dispatchEvent(new CustomEvent("market-lab:ask-chart-report", {detail:{view:"options"}}));
 </script>
 </body>
 </html>

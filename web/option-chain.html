@@ -34,6 +34,25 @@ tr.atm td{background: var(--desk-raised)}
 .negative{color: var(--desk-red)}.positive{color: var(--desk-jade)}
 #chain-history{height:150px}
 @media(max-width:680px){main{padding:12px}.stats{grid-template-columns:repeat(2,minmax(100px,1fr))}.stats dd{font-size:16px}}
+.chart-question{margin-block:8px;border:1px solid var(--desk-gold);border-radius:4px;background:var(--desk-gold-surface);color:var(--desk-gold);padding:6px 10px;cursor:pointer}
+.chart-question[hidden]{display:none}
+.strike-link{color:var(--desk-gold);text-decoration:underline;text-underline-offset:3px;padding:4px 6px}
+#strike-dialog{position:fixed;z-index:60;box-sizing:border-box;margin:auto;container-type:inline-size;
+inset:10px calc(var(--chart-dock-right,0px) + 10px) calc(var(--chart-dock-bottom,0px) + 10px) 10px;
+width:min(1100px,calc(100% - var(--chart-dock-right,0px) - 20px));height:max-content;
+max-height:calc(100dvh - var(--chart-dock-bottom,0px) - 20px);background:var(--desk-surface);color:var(--desk-text);border:1px solid var(--desk-line);border-radius:4px}
+#strike-dialog{box-shadow:0 16px 70px #0009}
+#strike-title{margin:0;margin-right:auto}
+.strike-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,25%);gap:12px}
+.strike-plot{position:relative;min-width:0}
+#strike-candles{height:clamp(240px,50dvh,520px);width:100%}
+#strike-zones{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#strike-analysis{min-width:0;padding:10px;border:1px solid var(--desk-line);overflow-wrap:anywhere}
+#strike-analysis h3{font-size:13px;color:var(--desk-gold);margin:10px 0 4px}
+#strike-analysis p{margin:4px 0;font-size:12px}
+#strike-layers{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+#strike-layers button[aria-pressed="true"]{color:var(--desk-gold);border-color:var(--desk-gold)}
+@container(max-width:650px){.strike-layout{grid-template-columns:minmax(0,1fr)}}
 </style>
 <link rel="stylesheet" href="/pro-desk.css?v=1">
 </head>
@@ -60,7 +79,8 @@ tr.atm td{background: var(--desk-raised)}
     </dl>
     <p>PCR is total put open interest divided by total call open interest across all strikes for the selected expiry.</p>
     <p id="chain-provider"></p>
-    <div id="chain-history" aria-label="Intraday PCR across collected Upstox snapshots" hidden></div>
+    <button type="button" class="chart-question" id="ask-report-chart" hidden disabled>Ask about this chart</button>
+      <div id="chain-history" aria-label="Intraday PCR across collected Upstox snapshots" hidden></div>
   </div>
   <section id="chain-replay" class="card" aria-labelledby="intraday-title">
     <div class="top">
@@ -90,13 +110,36 @@ tr.atm td{background: var(--desk-raised)}
       <table aria-label="Option prices and open interest">
         <thead>
           <tr><th colspan="4" scope="colgroup">Calls</th><th rowspan="2" scope="col" class="strike">Strike</th><th colspan="4" scope="colgroup">Puts</th></tr>
-          <tr><th scope="col">LTP</th><th scope="col">OI</th><th scope="col">OI change</th><th scope="col">Volume</th><th scope="col">LTP</th><th scope="col">OI</th><th scope="col">OI change</th><th scope="col">Volume</th></tr>
+          <tr><th scope="col">LTP · chart</th><th scope="col">OI</th><th scope="col">OI change</th><th scope="col">Volume</th><th scope="col">LTP · chart</th><th scope="col">OI</th><th scope="col">OI change</th><th scope="col">Volume</th></tr>
         </thead>
         <tbody id="chain-rows"></tbody>
       </table>
     </div>
     <p id="chain-empty">Waiting for a snapshot.</p>
   </div>
+  <dialog id="strike-dialog" aria-labelledby="strike-title">
+    <div class="toolbar">
+      <h2 id="strike-title"></h2>
+      <button type="button" id="strike-close">Close</button>
+    </div>
+    <div class="toolbar">
+      <label for="strike-interval">Interval</label>
+      <select id="strike-interval"><option value="1m">1 minute</option><option value="5m" selected>5 minutes</option><option value="15m">15 minutes</option><option value="60m">1 hour</option><option value="1d">Daily</option></select>
+      <button type="button" id="ask-strike-chart" disabled>Ask about this chart</button>
+    </div>
+    <p id="strike-status" role="status"></p>
+    <div id="strike-layers" aria-label="Technical analysis layers" hidden>
+      <button type="button" data-layer="levels" aria-pressed="true">Levels</button>
+      <button type="button" data-layer="obs" aria-pressed="true">Order blocks</button>
+      <button type="button" data-layer="fvgs" aria-pressed="true">Fair value gaps</button>
+      <button type="button" data-layer="events" aria-pressed="true">Structure</button>
+      <button type="button" data-layer="vwap" aria-pressed="true">VWAP</button>
+    </div>
+    <div class="strike-layout">
+      <div class="strike-plot"><div id="strike-candles"></div><canvas id="strike-zones" aria-hidden="true"></canvas></div>
+      <aside id="strike-analysis" aria-label="Option premium technical analysis"></aside>
+    </div>
+  </dialog>
 </main>
 <script>
 const byId = id => document.getElementById(id);
@@ -115,6 +158,176 @@ let line = null;
 function number(value, formatter = integer) {
   return Number.isFinite(value) ? formatter.format(value) : "—";
 }
+
+const strikeDialog = byId("strike-dialog");
+const strikeInterval = byId("strike-interval");
+const strikeCanvas = byId("strike-candles");
+let selectedContract, strikeRequest, premiumChart, premiumSeries, premiumVwap, premiumRead, zoneFrame;
+let premiumLines = [];
+const strikeLayers = byId("strike-layers");
+const premiumLevels = [["pdh","Previous session high"],["pdl","Previous session low"],["pdc","Previous close"],["or_hi","Opening range high"],["or_lo","Opening range low"]];
+const layerOn = key => strikeLayers.querySelector(`[data-layer="${key}"]`).getAttribute("aria-pressed") === "true";
+
+function showPremiumRead(read) {
+  const panel = byId("strike-analysis");
+  panel.replaceChildren();
+  const section = (title, values) => {
+    const header = document.createElement("h3");
+    header.textContent = title;
+    panel.append(header);
+    for (const value of values) {
+      const row = document.createElement("p");
+      row.textContent = value;
+      panel.append(row);
+    }
+  };
+  if (!read) {
+    section("Technical analysis", ["At least 30 candles are needed for a read."]);
+    return;
+  }
+  const last = read.structure?.last;
+  section("Market structure", [last ? `${last.type} ${last.dir === "bull" ? "up" : "down"} · ₹${price.format(last.level)} · ${last.time} IST` : "No structure break detected."]);
+  const levels = premiumLevels.filter(([key]) => Number.isFinite(read.liquidity?.[key]))
+    .map(([key,label]) => `${label} · ₹${price.format(read.liquidity[key])}`);
+  if (Number.isFinite(read.vwap)) levels.push("VWAP · ₹" + price.format(read.vwap));
+  section("Premium levels", levels.length ? levels : ["No session levels available."]);
+  for (const [title, zones] of [["Order blocks",read.order_blocks],["Fair value gaps",read.fvgs]]) {
+    section(title, zones?.length ? zones.map(z =>
+      `${z.dir > 0 ? "Bullish" : "Bearish"} · ₹${price.format(z.lo)}–₹${price.format(z.hi)} · ${z.status ?? (z.tested ? "tested" : "untested")}`)
+      : ["No active zones found."]);
+  }
+}
+
+function applyPremiumLayers() {
+  if (!premiumRead || !premiumSeries) return;
+  const layers = premiumRead.chart;
+  premiumVwap.setData(layerOn("vwap") ? layers.vwap : []);
+  premiumSeries.setMarkers(layerOn("events") ? layers.events.map(e => ({
+    time:e.time, position:e.dir === "bull" ? "belowBar" : "aboveBar",
+    color:e.dir === "bull" ? "#2ebd85" : "#e85d5d",
+    shape:e.dir === "bull" ? "arrowUp" : "arrowDown", text:e.type
+  })) : []);
+  premiumLines.forEach(line => premiumSeries.removePriceLine(line));
+  premiumLines = layerOn("levels") ? premiumLevels.filter(([key]) => Number.isFinite(premiumRead.liquidity[key]))
+    .map(([key,title]) => premiumSeries.createPriceLine({price:premiumRead.liquidity[key],title,
+      color:"#e5a93c",lineWidth:1,lineStyle:2,axisLabelVisible:true})) : [];
+}
+
+function drawPremiumZones() {
+  const canvas = byId("strike-zones"), dpr = devicePixelRatio || 1;
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  if (canvas.width !== Math.round(width * dpr)) canvas.width = Math.round(width * dpr);
+  if (canvas.height !== Math.round(height * dpr)) canvas.height = Math.round(height * dpr);
+  const ctx = canvas.getContext("2d"), scale = premiumChart.timeScale();
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,width,height);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0,0,scale.width(),height - scale.height());
+  ctx.clip();
+  for (const layer of ["obs","fvgs"]) {
+    if (!layerOn(layer)) continue;
+    for (const zone of premiumRead.chart[layer]) {
+      const left = scale.timeToCoordinate(zone.time);
+      const top = premiumSeries.priceToCoordinate(zone.hi);
+      const bottom = premiumSeries.priceToCoordinate(zone.lo);
+      if (left == null || top == null || bottom == null || left >= scale.width()) continue;
+      const color = layer === "fvgs" ? "#a38aff" : zone.dir > 0 ? "#2ebd85" : "#e85d5d";
+      ctx.fillStyle = color + "26";
+      ctx.strokeStyle = color;
+      const x = Math.max(0,left);
+      ctx.fillRect(x,top,scale.width() - x,bottom - top);
+      ctx.strokeRect(x,top,scale.width() - x,bottom - top);
+    }
+  }
+  ctx.restore();
+  zoneFrame = requestAnimationFrame(drawPremiumZones);
+}
+
+strikeLayers.onclick = event => {
+  const button = event.target.closest("[data-layer]");
+  if (!button) return;
+  button.setAttribute("aria-pressed", String(!layerOn(button.dataset.layer)));
+  applyPremiumLayers();
+};
+function clearStrikeChart() {
+  strikeRequest?.abort();
+  cancelAnimationFrame(zoneFrame);
+  const zones = byId("strike-zones");
+  zones.getContext("2d").clearRect(0,0,zones.width,zones.height);
+  strikeLayers.hidden = true;
+  byId("strike-analysis").replaceChildren();
+  premiumRead = null;
+  premiumLines = [];
+  premiumChart?.remove();
+  premiumChart = null;
+  byId("ask-strike-chart").disabled = true;
+}
+function openStrike(strike, side) {
+  selectedContract = {symbol:snapshot.symbol || index.value, expiry:snapshot.expiry, strike, side};
+  const {symbol, expiry, side:optionSide} = selectedContract;
+  byId("strike-title").textContent = `${symbol} ${integer.format(strike)} ${optionSide} · ${expiryLabel(expiry)}`;
+  if (!strikeDialog.open) {
+    strikeDialog.show();
+    window.dispatchEvent(new CustomEvent("market-lab:chart-visibility", {detail:{host:"chain-host",open:true}}));
+  }
+  loadStrikeChart();
+}
+async function loadStrikeChart() {
+  clearStrikeChart();
+  const controller = new AbortController();
+  strikeRequest = controller;
+  const interval = strikeInterval.value;
+  const status = byId("strike-status");
+  status.textContent = "Loading Upstox candles…";
+  try {
+    const query = new URLSearchParams({...selectedContract, interval});
+    const response = await fetch("/api/options/strike-chart?" + query, {signal:controller.signal});
+    const data = await response.json();
+    if (controller.signal.aborted) return;
+    if (!response.ok) throw new Error(data.error || "Could not load option candles.");
+    if (!data.candles.length) { status.textContent = "Upstox returned no candles for this contract and interval."; return; }
+    if (!window.LightweightCharts) throw new Error("The chart library could not load.");
+    premiumChart = LightweightCharts.createChart(strikeCanvas, {
+      autoSize:true, layout:{background:{color:"#15191c"},textColor:"#9aa4ae"},
+      grid:{vertLines:{color:"#272e35"},horzLines:{color:"#272e35"}},
+      timeScale:{timeVisible:interval !== "1d", tickMarkFormatter:t => interval === "1d"
+        ? expiryDate.format(new Date(t * 1000))
+        : new Date(t * 1000).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit"})},
+      localization:{timeFormatter:t => time.format(new Date(t * 1000))}
+    });
+    premiumSeries = premiumChart.addCandlestickSeries({upColor:"#2ebd85",downColor:"#e85d5d",borderVisible:false,
+      wickUpColor:"#2ebd85",wickDownColor:"#e85d5d"});
+    premiumSeries.setData(data.candles);
+    premiumRead = data.read;
+    showPremiumRead(premiumRead);
+    if (premiumRead) {
+      premiumVwap = premiumChart.addLineSeries({color:"#8eb5ff",lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+      strikeLayers.hidden = false;
+      strikeLayers.querySelector('[data-layer="vwap"]').hidden = !premiumRead.chart.vwap.length;
+      applyPremiumLayers();
+      drawPremiumZones();
+    }
+    premiumChart.timeScale().fitContent();
+    status.textContent = "Upstox · Last candle " + time.format(new Date(data.candles.at(-1).time * 1000)) + " IST";
+    byId("ask-strike-chart").disabled = false;
+  } catch (error) {
+    if (!controller.signal.aborted) status.textContent = error.message;
+  }
+}
+strikeInterval.onchange = loadStrikeChart;
+byId("strike-close").onclick = () => strikeDialog.close();
+strikeDialog.addEventListener("keydown", event => {
+  if (event.key === "Escape") strikeDialog.close();
+});
+strikeDialog.addEventListener("close", () => {
+  if (strikeDialog.open) return;
+  clearStrikeChart();
+  window.dispatchEvent(new CustomEvent("market-lab:chart-visibility", {detail:{host:"chain-host",open:false}}));
+});
+byId("ask-strike-chart").onclick = () => window.dispatchEvent(new CustomEvent("market-lab:ask-chart-report", {
+  detail:{view:"strike", ...selectedContract, interval:strikeInterval.value}
+}));
 
 function renderRows() {
   const rows = snapshot?.rows || [];
@@ -135,15 +348,24 @@ function renderRows() {
       td.textContent = number(value, formatter);
       if (name) td.className = name;
     }
-    function leg(data) {
-      cell(data?.last_price, price);
+    function leg(data, side) {
+      const premium = tr.insertCell();
+      if (data && snapshot?.expiry) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "strike-link";
+        button.textContent = number(data.last_price, price);
+        button.setAttribute("aria-label", `Chart for ${row.strike} ${side}`);
+        button.onclick = () => openStrike(row.strike, side);
+        premium.append(button);
+      } else premium.textContent = number(data?.last_price, price);
       cell(data?.open_interest);
       cell(data?.oi_change, integer, data?.oi_change > 0 ? "positive" : data?.oi_change < 0 ? "negative" : "");
       cell(data?.volume);
     }
-    leg(row.call);
+    leg(row.call, "CE");
     cell(row.strike, integer, "strike");
-    leg(row.put);
+    leg(row.put, "PE");
   }
   byId("chain-empty").hidden = selected.length > 0;
   byId("chain-empty").textContent = rows.length ? "No strikes match this filter." : "No Upstox strike data available.";
@@ -153,6 +375,7 @@ function renderHistory(history) {
   const target = byId("chain-history");
   const points = history.filter(point => Number.isFinite(point.pcr));
   target.hidden = points.length < 2 || !window.LightweightCharts;
+  byId("ask-report-chart").hidden = byId("ask-report-chart").disabled = target.hidden;
   if (target.hidden) return;
   if (!chart) {
     chart = LightweightCharts.createChart(target, {
@@ -344,6 +567,7 @@ refresh();
 setInterval(refreshFallback, 20000);
 refreshReplay();
 setInterval(() => { if (!document.hidden && index.value === "NIFTY") refreshReplay(); }, 20000);
+document.getElementById("ask-report-chart").onclick = () => window.dispatchEvent(new CustomEvent("market-lab:ask-chart-report", {detail:{view:"pcr", symbol:index.value, expiry:expiry.value}}));
 </script>
 </body>
 </html>

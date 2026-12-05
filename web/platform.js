@@ -160,9 +160,66 @@ route();
 
 const chat = document.getElementById("chat-modal");
 const frame = document.getElementById("chat-frame");
-document.getElementById("chat-toggle").addEventListener("click", () => {
+const chatToggle = document.getElementById("chat-toggle");
+const openCharts = new Set();
+function updateChartWorkspace() {
+  document.documentElement.toggleAttribute("data-chart-open", openCharts.has(moduleFor(location.hash)));
+}
+window.addEventListener("market-lab:chart-visibility", ({detail}) => {
+  if (detail.open) openCharts.add(detail.host);
+  else openCharts.delete(detail.host);
+  updateChartWorkspace();
+});
+window.addEventListener("hashchange", updateChartWorkspace);
+chat.addEventListener("close", () => chatToggle.setAttribute("aria-expanded", "false"));
+window.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || !chat.open) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  chat.close();
+}, true);
+let chartDraft = null;
+function sendChartDraft() {
+  if (!chartDraft || !frame.contentWindow) return;
+  frame.contentWindow.postMessage({type:"market-lab:chart-draft", prompt:chartDraft}, location.origin);
+}
+function openChat() {
   if (!frame.hasAttribute("src")) frame.src = "/chat.html";
-  chat.showModal();
+  if (!chat.open) {
+    chat.show();
+    chatToggle.setAttribute("aria-expanded", "true");
+  }
+  sendChartDraft();
+}
+frame.addEventListener("load", sendChartDraft);
+window.addEventListener("message", event => {
+  if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
+  if (event.data?.type === "market-lab:chart-draft-received" && event.data.prompt === chartDraft) chartDraft = null;
+  if (event.data?.type === "market-lab:close-chat" && chat.open) chat.close();
+});
+chatToggle.addEventListener("click", openChat);
+window.addEventListener("market-lab:ask-chart", event => {
+  const {symbol, interval} = event.detail || {};
+  if (typeof symbol !== "string" || !/^[A-Z0-9& ._-]{1,40}$/.test(symbol) ||
+      !["1m", "5m", "15m", "60m", "1d"].includes(interval)) return;
+  chartDraft = `Analyze the ${symbol} ${interval} chart. Explain the latest structure, nearby support and resistance, and what would invalidate the read. Include the latest candle time in IST.`;
+  openChat();
+});
+window.addEventListener("market-lab:ask-chart-report", event => {
+  const {view, symbol, expiry, strike, side, interval} = event.detail || {};
+  const prompts = {
+    swing: "Explain the Swing Trading equity chart. Summarize the reported net performance, drawdown and cash periods, and what the backtest assumes.",
+    options: "Explain the Options Backtests equity chart. Compare the strategies, drawdowns and relevant window, using the saved reports."
+  };
+  if (view === "strike" && ["NIFTY","SENSEX"].includes(symbol) && /^\d{4}-\d{2}-\d{2}$/.test(expiry) &&
+      Number.isFinite(strike) && ["CE","PE"].includes(side) && ["1m","5m","15m","60m","1d"].includes(interval)) {
+    chartDraft = `Analyze the ${symbol} ${expiry} ${strike} ${side} option premium chart on ${interval} candles. Use the exact contract and explain the trend, nearby levels and latest candle time in IST. Evaluate it as a buy-only setup. If it qualifies, give premium levels with stop below entry and target above entry. If it does not qualify, explain why.`;
+  } else if (view === "pcr" && ["NIFTY", "SENSEX"].includes(symbol) && /^\d{4}-\d{2}-\d{2}$/.test(expiry)) {
+    chartDraft = `Explain the ${symbol} intraday PCR chart for expiry ${expiry}. Use available Upstox PCR history, give the latest timestamp in IST, and explain the limits of the signal.`;
+  } else if (Object.hasOwn(prompts, view)) {
+    chartDraft = prompts[view];
+  } else return;
+  openChat();
 });
 document.getElementById("upstox-connect").addEventListener("click", async event => {
   const button = event.currentTarget;

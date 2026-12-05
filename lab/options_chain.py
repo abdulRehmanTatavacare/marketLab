@@ -1,14 +1,17 @@
 """Upstox-only option-chain views for the dashboard and chat."""
 import threading
 import time
-from datetime import date
+from datetime import date, timedelta
+from functools import lru_cache
+from math import isfinite
 from urllib.parse import urlencode
 
 import urllib3
 
 from sx import market
+from sm import smc, structure
 from .upstox_feed import SPOT, STREAM
-from .upstox_market import request
+from .upstox_market import instrument_candles, request
 
 REST_SOURCE = "Upstox option-chain API"
 
@@ -127,3 +130,91 @@ def for_chat(expiry=None, strike=None, include_history=False, *, symbol="NIFTY")
     data["note"] = "PCR is put OI divided by call OI across all returned strikes for this expiry. " \
                        "The source distinguishes Upstox WebSocket data from Upstox REST quotes. REST quotes have a retrieval time only."
     return data
+
+
+@lru_cache(maxsize=32)
+def strike_contracts(symbol, expiry, session_date):
+    key = CHAINS[symbol].key
+    query = urlencode({"instrument_key": key, "expiry_date": expiry})
+    return {(row["strike_price"], row["instrument_type"]): row["instrument_key"]
+            for row in request("/v2/option/contract?" + query)
+            if row.get("expiry") == expiry and row.get("instrument_key")}
+
+
+def buy_setup(frame, interval, now):
+    """Screen completed option premium bars for long entry scenarios."""
+    minutes = int(interval[:-1]) if interval.endswith("m") else None
+    session = market.market_status(now)
+    if minutes:
+        duration = timedelta(minutes=minutes)
+        frame = frame.loc[frame.index + duration <= now]
+    elif session == "open":
+        frame = frame.loc[frame.index.tz_convert(market.IST).date < now.date()]
+    close = frame["close"]
+    indicators = {f"ema{n}": round(float(structure.ema(close, n).iloc[-1]), 2)
+                  if len(close) >= n else None for n in (9, 20, 100)}
+    rsi = float(structure.rsi(close).iloc[-1]) if len(close) >= 15 else None
+    indicators["rsi14"] = round(rsi, 2) if rsi is not None and isfinite(rsi) else None
+    result = {"state": "wait", "strategy": None, "session": session, "indicators": indicators,
+              "candle_at": frame.index[-1].tz_convert(market.IST).isoformat() if len(frame) else None}
+    if len(close) < 100:
+        return {**result, "reason": "EMA 100 needs at least 100 completed candles."}
+    if session != "open":
+        return {**result, "reason": "The market is closed. Indicators describe the last completed candles."}
+    if minutes is None:
+        return {**result, "reason": "Daily indicators are context. Select an intraday interval to screen a buy setup."}
+    if now - (frame.index[-1] + duration) > 2 * duration:
+        return {**result, "reason": "The latest completed premium candle is stale."}
+
+    entry = round(float(close.iloc[-1]), 2)
+    fast, slow, anchor = (indicators[f"ema{n}"] for n in (9, 20, 100))
+    if not (entry > fast > slow > anchor and rsi is not None and 50 <= rsi <= 70):
+        return {**result, "reason": "Premium trend and momentum need price above EMA 9, EMA 9 above EMA 20 and EMA 100 in order, and RSI 14 between 50 and 70."}
+    last = frame.iloc[-1]
+    previous_high = frame["high"].iloc[-11:-1].max()
+    if entry > previous_high:
+        strategy = "10-bar breakout"
+    elif last.low <= slow < entry and entry > last.open and close.iloc[-2] <= fast:
+        strategy = "EMA 20 pullback and reclaim"
+    else:
+        return {**result, "reason": "Trend qualifies, but there is no 10-bar breakout or EMA 20 pullback and reclaim."}
+    stop = round(float(frame["low"].tail(5).min()), 2)
+    if not 0 < stop < entry:
+        return {**result, "reason": "No valid premium stop below the entry reference."}
+    risk = round(entry - stop, 2)
+    target = round(entry + 2 * risk, 2)
+    return {**result, "state": "candidate", "strategy": strategy, "entry": entry, "stop": stop,
+            "target": target, "risk_per_unit": risk, "gross_reward_risk": 2,
+            "reason": "The completed candle passed the premium trend, RSI and entry rules."}
+
+
+def strike_chart(symbol, expiry, strike, side, interval):
+    if symbol not in CHAINS or side not in ("CE", "PE") or interval not in ("1m", "5m", "15m", "60m", "1d"):
+        raise ValueError("Select a supported index, option type and interval.")
+    if not expiry or date.fromisoformat(expiry).isoformat() != expiry:
+        raise ValueError("Select an expiry in YYYY-MM-DD format.")
+    today = market.now_ist().date()
+    if expiry < today.isoformat():
+        raise ValueError("This chart supports active contracts. Select an unexpired expiry.")
+    strike = float(strike or 0)
+    if not isfinite(strike) or strike <= 0:
+        raise ValueError("Select a valid strike.")
+    key = strike_contracts(symbol, expiry, today).get((strike, side))
+    if not key:
+        raise ValueError("Upstox did not list this contract for the selected expiry.")
+    days = {"1m": 5, "5m": 7, "15m": 14, "60m": 30, "1d": 90}[interval]
+    frame = instrument_candles(key, interval, days).dropna(subset=["open", "high", "low", "close"])
+    frame = frame.loc[frame["close"] > 0]
+    read = smc.read(frame.assign(volume=frame["volume"].fillna(0)), 2 if interval in ("1m", "5m") else 3)
+    if read and interval == "1d":
+        for level in ("or_hi", "or_lo"):
+            read["liquidity"].pop(level, None)
+        read["chart"]["vwap"] = []
+        read.pop("vwap", None)
+        read.pop("buyers_pct", None)
+    return {"symbol": symbol, "expiry": expiry, "strike": strike, "side": side, "interval": interval,
+            "source": "Upstox historical and intraday candles", "read": read,
+            "buy_setup": buy_setup(frame, interval, market.now_ist()),
+            "candles": [{"time": int(t.timestamp()), "open": row.open, "high": row.high,
+                         "low": row.low, "close": row.close}
+                        for t, row in frame.iterrows()]}

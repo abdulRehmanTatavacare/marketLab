@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <script src="/live-feed.js"></script>
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
-<link rel="stylesheet" href="/platform.css?v=8">
-<script src="/platform.js?v=7" defer></script>
+<link rel="stylesheet" href="/platform.css?v=9">
+<script src="/platform.js?v=12" defer></script>
 <link rel="stylesheet" href="/pro-desk.css?v=1">
 </head>
 <body>
@@ -25,7 +25,7 @@
     <div class="platform-actions">
       <button id="upstox-connect" class="platform-button" type="button">Sign in to Upstox</button>
       <button id="market-logout" class="platform-button" type="button">Sign out</button>
-      <button id="chat-toggle" class="platform-button primary" type="button" aria-haspopup="dialog">Chat</button>
+      <button id="chat-toggle" class="platform-button primary" type="button" aria-haspopup="dialog" aria-controls="chat-modal" aria-expanded="false">Chat</button>
     </div>
   </div>
   <p id="upstox-connect-status" class="connection-feedback" role="status"></p>

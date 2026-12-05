@@ -223,6 +223,11 @@ table.ag td{padding:2px 4px;text-align:right;font-family:"JetBrains Mono";font-s
 .rp-sw.o{background: var(--desk-raised)}.rp-sw.o .h{color: var(--desk-blue)}.rp-sw.t{background: var(--desk-gold-surface)}.rp-sw.t .h{color: var(--desk-gold)}
 .rp-foot{font-size:10px;color:var(--muted);margin-top:10px;line-height:1.45}
 @media (max-width:1100px){.rp-top{grid-template-columns:1fr 96px}.rp-sc{grid-column:1/-1}.rp-grid{grid-template-columns:1fr}.rp-swot{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.chart-chat-actions{display:flex;justify-content:flex-end;align-items:flex-start;flex-wrap:wrap;gap:6px}
+#ask-chart{padding:6px 10px;border:1px solid var(--desk-gold);border-radius:4px;color:var(--desk-gold);background:var(--desk-gold-surface);font:600 12px var(--desk-body);cursor:pointer}
+#modal{right:var(--chart-dock-right,0px);bottom:var(--chart-dock-bottom,0px)}
+#modal .box{box-sizing:border-box;max-height:100%;container-type:inline-size}
+@container (max-width:650px){.mg{grid-template-columns:minmax(0,1fr)}}
 </style>
 <link rel="stylesheet" href="/pro-desk.css?v=1">
 </head>
@@ -272,7 +277,7 @@ table.ag td{padding:2px 4px;text-align:right;font-family:"JetBrains Mono";font-s
 <div class="foot">Live stock and index quotes from Upstox</div>
 <div class="tipc" id="tip"></div>
 <div id="modal"><div class="box">
-  <div style="display:flex;justify-content:space-between;align-items:flex-start"><div><div style="font-size:22px;font-weight:800" id="mname"></div><div class="muted" id="msub"></div><div style="font-size:15px;font-weight:700;margin-top:3px" id="mprice"></div></div><button class="close" style="position:static" id="mx">✕</button></div>
+  <div style="display:flex;justify-content:space-between;align-items:flex-start"><div><div style="font-size:22px;font-weight:800" id="mname"></div><div class="muted" id="msub"></div><div style="font-size:15px;font-weight:700;margin-top:3px" id="mprice"></div></div><div class="chart-chat-actions"><button type="button" id="ask-chart">Ask about this chart</button><button type="button" class="close" style="position:static" id="mx" aria-label="Close chart">✕</button></div></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><span id="mtfs"></span><span style="width:10px"></span><span id="mlay"></span><span class="tctl"><select id="tstrat" title="Whose trades are drawn"></select><select id="texit" title="Exit rule"><option value="">Default exit</option><option value="rr15">Target 1.5R</option><option value="rr2">Target 2R</option><option value="rr3">Target 3R</option><option value="trail">Trailing stop</option><option value="eod">Hold to 15:15</option></select></span></div>
   <div class="mg"><div><div id="mcw"><div id="mc"></div><canvas id="mo"></canvas></div><div class="evs" id="mev"></div><div id="rpt"></div></div><div class="lv"><div id="tpanel"></div><div id="mlv"></div></div></div>
   <div class="muted" style="font-size:11px;margin-top:8px">Scroll or pinch to zoom · drag to move · switch each layer above · the last candle updates live every 3 seconds</div>
@@ -1043,9 +1048,12 @@ route();
 // ---------- chart pop-up ----------
 let MC, MS, MV, MD = null, MTF = "5m", MSYM = null, MQ = null;
 const LAY = {ob: true, fvg: true, structure: true, liquidity: true, vwap: true};
-function openChart(sym) { MSYM = sym; MTF = isIdx(sym) ? "5m" : "1d"; $("modal").style.display = "flex"; mload(); clearInterval(MQ); MQ = setInterval(mlive, 3000); }
-function mclose() { $("modal").style.display = "none"; clearInterval(MQ); }
-$("mx").onclick = mclose; $("modal").onclick = e => { if (e.target.id === "modal") mclose(); }; addEventListener("keydown", e => { if (e.key === "Escape") mclose(); });
+function openChart(sym) { MSYM = sym; MTF = isIdx(sym) ? "5m" : "1d"; $("modal").style.display = "flex"; window.dispatchEvent(new CustomEvent("market-lab:chart-visibility", {detail:{host:"sector-host",open:true}})); mload(); clearInterval(MQ); MQ = setInterval(mlive, 3000); }
+function mclose() { $("modal").style.display = "none"; window.dispatchEvent(new CustomEvent("market-lab:chart-visibility", {detail:{host:"sector-host",open:false}})); clearInterval(MQ); }
+$("ask-chart").onclick = () => window.dispatchEvent(new CustomEvent("market-lab:ask-chart", {
+  detail: {symbol: MSYM, interval: MTF}
+}));
+$("mx").onclick = mclose; $("modal").onclick = e => { if (e.target.id === "modal") mclose(); }; addEventListener("keydown", e => { if (e.key === "Escape" && !window.document.getElementById("chat-modal")?.open) mclose(); });
 function mbar() {
   $("mtfs").innerHTML = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["60m", "1H"], ["1d", "D"]].map(([k, l]) => `<button class="mbtn ${k === MTF ? "on" : ""}" data-tf="${k}">${l}</button>`).join(" ");
   $("mlay").innerHTML = [["ob", "Order block"], ["fvg", "Fair value gaps"], ["structure", "Structure"], ["liquidity", "Liquidity"], ["vwap", "VWAP"], ["trades", "Trades"]].map(([k, l]) => `<button class="mbtn ${LAY[k] ? "on" : ""}" data-l="${k}">${l}</button>`).join(" ");

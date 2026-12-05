@@ -372,3 +372,19 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
   .overview-strip .overview-move { margin-left: 0; }
   #chat-modal { inset-inline: 0; }
 }
+
+/* Chat and the chart get separate, interactive areas. */
+:root { --chat-dock-width: clamp(320px, 36vw, 540px); }
+:root:has(#chat-modal[open]) { --chart-dock-right: var(--chat-dock-width); }
+#chat-modal {
+  z-index: 70;
+  width: min(var(--chat-dock-width), 100%);
+  border-inline-start: 1px solid var(--border);
+  box-sizing: border-box;
+}
+@media (max-width: 760px) {
+  :root:has(#chat-modal[open]) { --chart-dock-right: 0px; }
+  :root[data-chart-open]:has(#chat-modal[open]) { --chart-dock-bottom: 48dvh; }
+  #chat-modal { width: 100%; inset-inline: 0; }
+  :root[data-chart-open] #chat-modal { top: auto; height: 48dvh; border-top: 1px solid var(--border); }
+}

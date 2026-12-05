@@ -30,17 +30,26 @@ function scrollToLatest() {
   thread.scrollTop = thread.scrollHeight;
 }
 
-function message(role, content) {
+function message(role, content, components = [], tools = []) {
   const box = document.createElement("article");
   box.className = "message " + role;
   box.setAttribute("aria-label", role === "user" ? "You" : "Market Lab");
-  if (role === "assistant") formatReply(box, content);
+  if (role === "assistant") {
+    formatReply(box, content);
+    for (const component of (Array.isArray(components) ? components : [])) {
+      const view = renderChatComponent(component);
+      if (view) box.append(view);
+    }
+    const sources = (Array.isArray(tools) ? tools : []).map(name => sourceLabels[name]).filter(Boolean);
+    if (sources.length) box.append(chatElement("p", sources.join(" · "), "source"));
+  }
   else {
     const text = document.createElement("p");
     text.textContent = content;
     box.append(text);
   }
   get("thread").append(box);
+  get("welcome").hidden = true;
   scrollToLatest();
   return box;
 }
@@ -87,9 +96,19 @@ function formatReply(box, content) {
       wrapper.append(table);
       box.append(wrapper);
     } else {
-      const paragraph = document.createElement("p");
-      formattedText(paragraph, lines[i].replace(/^#{1,6} /,""));
-      box.append(paragraph);
+      const bullet = lines[i].match(/^\s*[-*]\s+(.*)$/);
+      if (bullet) {
+        const list = box.lastElementChild?.tagName === "UL" ? box.lastElementChild : document.createElement("ul");
+        const item = document.createElement("li");
+        formattedText(item, bullet[1]);
+        list.append(item);
+        if (!list.parentElement) box.append(list);
+      } else {
+        const heading = lines[i].match(/^#{1,6} (.*)$/);
+        const paragraph = document.createElement(heading ? "h2" : "p");
+        formattedText(paragraph, heading ? heading[1] : lines[i]);
+        box.append(paragraph);
+      }
     }
   }
 }
@@ -135,7 +154,7 @@ async function refreshStatus() {
     configured = data.configured;
     statusLoaded = true;
     get("status").textContent = configured
-      ? "OpenAI configured · Market Lab sources available"
+      ? "Connected to Market Lab data"
       : "Chat needs an existing OpenAI key in the server environment or .env.local. Platform jobs are available.";
     if (!actionsDrawn) {
       for (const [action, label] of Object.entries(data.actions)) {
@@ -156,6 +175,23 @@ async function refreshStatus() {
   }
 }
 
+window.addEventListener("message", event => {
+  if (event.origin !== location.origin || event.source !== window.parent ||
+      event.data?.type !== "market-lab:chart-draft" || typeof event.data.prompt !== "string") return;
+  const input = get("question");
+  if (input.value !== event.data.prompt) {
+    input.value = [input.value.trim(), event.data.prompt].filter(Boolean).join("\n\n").slice(0, input.maxLength);
+  }
+  input.focus();
+  event.source.postMessage({type:"market-lab:chart-draft-received", prompt:event.data.prompt}, location.origin);
+});
+
+window.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || window.parent === window) return;
+  event.preventDefault();
+  window.parent.postMessage({type:"market-lab:close-chat"}, location.origin);
+});
+
 get("ideas").addEventListener("click", event => {
   const prompt = event.target.closest("button")?.dataset.prompt;
   if (!prompt) return;
@@ -167,6 +203,7 @@ get("compose").addEventListener("submit", async event => {
   event.preventDefault();
   const question = get("question").value.trim();
   if (!question || busy || !configured) return;
+  get("chat-retry-error")?.remove();
   busy = true;
   updateComposer();
   const promptBox = message("user", question);
@@ -177,17 +214,10 @@ get("compose").addEventListener("submit", async event => {
     const history = [...messages, {role:"user", content:question}].slice(-15).map(({role,content}) => ({role,content}));
     const data = await api("/api/chat", {messages:history});
     pending.remove();
-    messages.push({role:"user", content:question}, {role:"assistant", content:data.answer.slice(0, 5000), tools:data.tools});
+    messages.push({role:"user", content:question}, {role:"assistant", content:data.answer.slice(0, 5000), tools:data.tools, components:data.components});
     if (messages.length > 14) messages.splice(0, messages.length - 14);
     persist();
-    const box = message("assistant", data.answer);
-    const sources = data.tools.map(name => sourceLabels[name]).filter(Boolean);
-    if (sources.length) {
-      const line = document.createElement("p");
-      line.className = "source";
-      line.textContent = "Used: " + sources.join(" · ");
-      box.append(line);
-    }
+    const box = message("assistant", data.answer, data.components, data.tools);
     const controls = document.createElement("div");
     controls.className = "reply-actions";
     for (const proposal of data.actions) controls.append(actionButton(proposal.action, "Run " + proposal.label));
@@ -196,7 +226,9 @@ get("compose").addEventListener("submit", async event => {
   } catch (error) {
     pending.remove();
     promptBox.remove();
-    message("assistant", error.message + " Your message is ready to retry.");
+    const retryError = message("assistant", error.message + " Your message is ready to retry.");
+    retryError.id = "chat-retry-error";
+    retryError.setAttribute("role", "status");
     get("question").value = question;
   } finally {
     busy = false;
@@ -206,12 +238,13 @@ get("compose").addEventListener("submit", async event => {
 });
 
 for (const item of messages) {
-  if (item && ["user","assistant"].includes(item.role) && typeof item.content === "string") message(item.role,item.content);
+  if (item && ["user","assistant"].includes(item.role) && typeof item.content === "string") message(item.role,item.content,item.components,item.tools);
 }
 get("new-chat").addEventListener("click", () => {
   messages = [];
   persist();
   for (const box of get("thread").querySelectorAll(".message")) box.remove();
+  get("welcome").hidden = false;
   get("question").value = "";
   get("question").focus();
 });

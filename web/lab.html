@@ -74,6 +74,8 @@ table.lb{width:100%;border-collapse:collapse;font-size:11.5px}
 .tw{overflow-x:auto}
 @media (max-width:1200px){.prof{grid-template-columns:repeat(3,minmax(0,1fr))}.find{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:1000px){.grid,.g3{grid-template-columns:1fr}.prof{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.chart-question{margin-block:8px;border:1px solid var(--desk-gold);border-radius:4px;background:var(--desk-gold-surface);color:var(--desk-gold);padding:6px 10px;cursor:pointer}
+.chart-question[hidden]{display:none}
 </style>
 <link rel="stylesheet" href="/pro-desk.css?v=1">
 </head>
@@ -92,6 +94,7 @@ table.lb{width:100%;border-collapse:collapse;font-size:11.5px}
       <h3 id="swname">–</h3>
       <div class="tw"><table class="cmp" id="swcmp"></table></div>
       <div style="margin-top:9px"><span class="lg"><i style="background: #2563eb"></i>Swing system</span><span class="lg"><i style="background: #9aa3b2"></i>Equal-weight universe</span><span class="lg"><i style="background: #d97706"></i>Nifty 50</span><span class="lg"><i class="c"></i>In cash: Nifty under its 200-DMA</span></div>
+      <button type="button" class="chart-question" id="ask-report-chart">Ask about this chart</button>
       <div id="swc"><canvas id="swcv"></canvas><div id="swtip"></div></div>
       <div class="why" id="why"></div>
     </div>
@@ -256,6 +259,7 @@ setInterval(async () => {
     const key = JSON.stringify(s.live); if (key !== PREV) { const first = !PREV; PREV = key; SWD.live = s.live; radar();
       if (!first) document.querySelectorAll(".list").forEach(l => { l.classList.add("flash"); setTimeout(() => l.classList.remove("flash"), 1000); }); } } catch (e) {}
 }, 30000);
+document.getElementById("ask-report-chart").onclick = () => window.dispatchEvent(new CustomEvent("market-lab:ask-chart-report", {detail:{view:"swing"}}));
 </script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 """Local dashboard tools and an OpenAI Responses API conversation."""
 import json
 import logging
+from math import isfinite
 import os
 import re
 import subprocess
@@ -32,6 +33,18 @@ Use the tools for all claims about local data. Distinguish public quote timestam
 end-of-day archive data, and simulated fills from actual orders. Use options_chain
 for current NIFTY or SENSEX option prices, live option OI and intraday PCR. Include expiry and the
 source timestamp in IST when available, or the REST retrieval time when that is all we have. If the returned status is stale, closed or unavailable, say so.
+Market Lab only opens long option positions. For trade ideas, consider buying a call for a
+bullish underlying setup, buying a put for a bearish underlying setup, or waiting. Apply this
+to chart questions and follow-ups too. Do not propose writing, shorting, or selling an option
+to open. A sell to close an existing bought option is an exit.
+For either a long call or a long put, premium levels must satisfy stop < entry < target.
+Keep underlying index levels separate from option premiums. A long put is bearish on the
+underlying and still needs its own premium to rise for a gain. Do not infer put premium
+levels from call candles or vice versa. Before quoting a strike-specific premium setup,
+retrieve the exact symbol, expiry, strike and side. If the tool provides no qualifying
+buy setup, or levels are missing, stale, or inconsistent, do not invent or reverse them.
+Calculate gross reward/risk as (target - entry) / (entry - stop) and label it gross unless
+the tool supplies net reward/risk after trading costs.
 Use intraday_setups for NIFTY and SENSEX direction and paper trade levels.
 Report the exact strike, expiry, entry, stop, target and net risk/reward from the tool.
 When no setup qualifies or the market is closed, report the reason without inventing levels.
@@ -41,6 +54,23 @@ qualify, say that results are pending. Never describe a closed-market snapshot a
 for comparisons. Always call compare_options for comparisons or totals of saved
 options backtests, including PCR windows and comparisons across dates or strategies.
 Use only its calculated results for those questions. Use options for inspecting individual trades.
+When asked for an option trade idea, use the exact contract's buy_setup screen in options_chain
+for EMA 9/20/100, RSI 14, and a 10-bar breakout or EMA 20 pullback. If the contract is unspecified,
+use intraday_setups and options_chain to identify a supported buy candidate or ask for the contract.
+A wait state takes precedence over a discretionary suggestion. Do not override it or invent entry levels.
+A candidate is a candle-based scenario. Identify the timestamp, distinguish premium price from
+the index, and verify current quote/spread and lot size before treating levels as actionable.
+The card's 2R is gross and excludes fees and slippage. The screen has not been backtested.
+For an option premium chart, call options_chain with the exact symbol, expiry, strike, side
+and interval. For an underlying chart, call market with view chart and the requested symbol
+and interval. Use the technical read and candle timestamp from that result. Keep observed
+levels separate from conditional scenarios. Report missing chart data explicitly.
+Lead with the answer. Use up to three short bullets or a short paragraph unless the user asks
+for detail. Dividend and overview tools produce data cards. Summarize the decision and the
+main trade-off without repeating all card values. For dividend eligibility say on or before
+the last eligible buy session. For capital questions give a conditional calculation based on
+the user's stated budget and loss limit. If missing, ask for them and mention the card
+scenario calculator when an entry cap is available. Do not assume a capital allocation.
 Always call dividends for dividend amounts, eligibility, ex-dates, record dates or payout
 dates, including when following up on a previous dividend question. Resolve the symbol from the
 conversation or company search. The NSE calendar is authoritative for entries listed there.
@@ -136,11 +166,13 @@ TOOLS = [
           }),
     _tool("options_chain", "Get the latest NIFTY or SENSEX expiry snapshot from Upstox streaming or Upstox REST, including option LTP, OI, "
           "change in OI and intraday put/call ratio. Use for questions about the current chain or live PCR. "
-          "Omit expiry for nearest active expiry. Omit strike for strikes nearest spot.",
+          "Omit expiry for nearest active expiry. Omit strike for strikes nearest spot. For an option premium chart, pass the exact expiry, strike, side and interval.",
           symbol=_string("Index; default NIFTY", "NIFTY", "SENSEX"),
           expiry=_string("Exchange expiry as YYYY-MM-DD"),
           strike={"type": "number", "description": "Exact strike to look up"},
-          include_history={"type": "boolean", "description": "Include up to 30 recent PCR snapshots"}),
+          include_history={"type": "boolean", "description": "Include up to 30 recent PCR snapshots"},
+          side=_string("Option side for a premium candle chart", "CE", "PE"),
+          interval=_string("Premium chart candle interval", "1m", "5m", "15m", "60m", "1d")),
     _tool("intraday_setups", "Read current intraday paper setups and actual Upstox scan status for NIFTY or SENSEX.",
           symbol=_string("Index, or omit for both", "NIFTY", "SENSEX")),
     _tool("intraday_pcr", "Get the archived NSE chain coverage and the separate one-lot, 2% and 3% intraday PCR replay results."),
@@ -390,6 +422,39 @@ def _request(payload, key):
         raise ChatError("Could not reach the OpenAI API or read its response.", 502) from None
 
 
+def json_safe_tool_data(value):
+    """Keep unavailable numeric values valid in Responses API tool JSON."""
+    if isinstance(value, float) and not isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: json_safe_tool_data(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe_tool_data(item) for item in value]
+    return value
+
+
+def reply_component(name, args, value):
+    """Project tool data into the fields used by the chat components."""
+    if name == "options_chain" and value.get("buy_setup"):
+        fields = ("symbol", "expiry", "strike", "side", "interval", "buy_setup")
+        return {"type": "option_setup", "rows": [{field: value.get(field) for field in fields}]}
+    if name == "dividends" and value.get("dividends"):
+        fields = ("symbol", "name", "amount", "last_buy", "ex_date", "pay_by",
+                  "upstox_price", "upstox_quote_at", "upstox_event_yield_pct",
+                  "entry_cap", "exit_reference", "price_date", "reference_price")
+        return {"type": "dividends", "rows": [
+            {field: row.get(field) for field in fields} for row in value["dividends"][:30]
+        ]}
+    if name == "platform_data" and args.get("view") == "overview" and value.get("quotes"):
+        quotes = value["quotes"]
+        names = list(dict.fromkeys(["SENSEX", "GIFT NIFTY", *value.get("benchmarks", [])]))
+        return {"type": "overview", "rows": [
+            {"name": "NIFTY 50" if item == "NIFTY" else item,
+             **{key: quotes[item].get(key) for key in ("price", "change_pct", "time")}}
+            for item in names if item in quotes
+        ], "phase": value.get("phase")}
+
+
 def respond(payload, dispatch, request=_request):
     key = credential()
     if not key:
@@ -409,6 +474,7 @@ def respond(payload, dispatch, request=_request):
         raise ChatError("The last message must be from the user.")
     actions = {}
     used = []
+    components = {}
     allowed = {tool["name"] for tool in TOOLS}
     for _ in range(5):
         result = request({"model": os.getenv("MARKET_LAB_OPENAI_MODEL", MODEL), "instructions": INSTRUCTIONS,
@@ -421,10 +487,14 @@ def respond(payload, dispatch, request=_request):
                                for part in item.get("content", []) if part.get("type") == "output_text")
             if not answer:
                 raise ChatError("OpenAI returned no chat text. Try a shorter question.", 502)
-            return {"answer": answer, "tools": used, "actions": list(actions.values())}
+            return {"answer": answer, "tools": used, "actions": list(actions.values()), "components": list(components.values())}
         history.extend(output)
         for call in calls:
             name = call.get("name")
+            call_id = call.get("call_id")
+            if not isinstance(call_id, str) or not call_id:
+                raise ChatError("OpenAI returned an incomplete tool call. Try again.", 502)
+            args = {}
             try:
                 args = json.loads(call["arguments"])
                 if name not in allowed or not isinstance(args, dict):
@@ -437,21 +507,40 @@ def respond(payload, dispatch, request=_request):
                     value = {"status": "requires_user_approval", **actions[action]}
                 else:
                     value = dispatch(name, args)
+                value = json_safe_tool_data(value)
+                component = reply_component(name, args, value)
+                if component and component["type"] == "dividends" and "dividends" in components:
+                    existing = components["dividends"]["rows"]
+                    rows = {(row["symbol"], row["ex_date"]): row for row in [*existing, *component["rows"]]}
+                    component["rows"] = list(rows.values())[:30]
+                if component:
+                    component_key = component["type"]
+                    if component_key == "option_setup":
+                        row = component["rows"][0]
+                        component_key = (component_key, row["symbol"], row["expiry"], row["strike"], row["side"], row["interval"])
+                    components[component_key] = component
                 if name not in used:
                     used.append(name)
             except (ValueError, ChatError) as error:
                 value = {"error": str(error)}
+            except HTTPError as error:
+                if error.code in (401, 403):
+                    value = {"error": "Upstox rejected the market-data credentials. Reconnect Upstox or update the Analytics Token."}
+                else:
+                    value = {"error": f"Upstox market data is temporarily unavailable (HTTP {error.code})."}
             except Exception:
                 LOG.exception("Market Lab chat tool failed: %s", name)
                 value = {"error": "This data source is unavailable. Try again later."}
             if name == "compare_options":
                 if "series" in value:
                     return {"answer": format_options_comparison(value), "tools": used, "actions": []}
-                return {"answer": value["error"], "tools": used, "actions": []}
-            encoded = json.dumps(value, default=str)
+                return {"answer": value.get("error") or "The saved options comparison is unavailable.", "tools": used, "actions": []}
+            if name == "options_chain" and isinstance(args, dict) and args.get("side") and value.get("error") and len(calls) == 1:
+                return {"answer": value["error"], "tools": used, "actions": [], "components": []}
+            encoded = json.dumps(value, default=str, allow_nan=False)
             if len(encoded) > 60_000:
                 encoded = json.dumps({"error": "Result is too large. Narrow your query."})
-            history.append({"type": "function_call_output", "call_id": call["call_id"], "output": encoded})
+            history.append({"type": "function_call_output", "call_id": call_id, "output": encoded})
     raise ChatError("The question needed too many tool steps. Try narrowing it.", 502)
 
 

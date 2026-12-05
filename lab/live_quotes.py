@@ -5,6 +5,7 @@ import threading
 import time
 from collections import Counter
 from uuid import uuid4
+from urllib.error import HTTPError
 
 import urllib3
 import websocket
@@ -12,7 +13,7 @@ from google.protobuf.message import DecodeError
 
 from sx import market
 from . import upstox_market
-from .upstox_feed import FeedResponse, access_token, market_socket
+from .upstox_feed import FeedResponse, market_socket, read_tokens
 
 
 class QuoteFeed:
@@ -115,18 +116,27 @@ class QuoteFeed:
             socket.close(timeout=1)
 
     def run(self, universe):
+        rejected = set()
         while True:
             if not market.is_open():
                 self.status("closed")
                 time.sleep(5)
                 continue
             try:
-                token = access_token()
+                tokens = list(read_tokens())
+                rejected.intersection_update(tokens)
+                token = next((candidate for candidate in tokens if candidate not in rejected), None)
                 if not token:
-                    self.status("token_required")
+                    self.status("token_rejected" if tokens else "token_required")
                 else:
                     self.status("connecting")
                     self.stream(token, universe)
+            except HTTPError as error:
+                if error.code == 401:
+                    rejected.add(token)
+                    self.status("token_rejected")
+                else:
+                    self.status("reconnecting")
             except (OSError, urllib3.exceptions.HTTPError, websocket.WebSocketException, DecodeError, ValueError, KeyError):
                 self.status("reconnecting")
             time.sleep(5)

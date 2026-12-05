@@ -53,8 +53,38 @@ textarea{min-width:0;flex:1;padding:10px;line-height:1.45}
   textarea{font-size:16px}
   .message{max-width:100%}
 }
+
+[hidden]{display:none!important}
+h1,h2,h3{font-family:var(--desk-heading)}
+#welcome{margin-block:14px}
+#welcome h2{font-size:clamp(20px,5vw,27px);margin:0 0 12px}
+.message.assistant{width:100%;max-width:100%;padding:14px}
+.message h2{font-size:16px;margin:10px 0}
+.message li{margin-bottom:4px;line-height:1.5}
+.chat-component{margin-top:12px;min-width:0}
+.chat-component h2{border-top:1px solid var(--desk-line);padding-top:12px;color:var(--desk-gold)}
+.chat-component small{display:block;color:var(--desk-muted);line-height:1.4}
+.chat-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:8px;margin-top:8px}
+.chat-data-card{min-width:0;background:var(--desk-raised);border:1px solid var(--desk-line);border-top-color:var(--desk-gold);border-radius:4px;padding:12px}
+.chat-data-card h3{font-size:15px;margin:0}
+.message .quote-caption{color:var(--desk-muted);font-size:12px}
+.quote-metric{display:block;font:600 23px var(--desk-mono);margin-top:6px}
+.chat-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.chat-facts div{min-width:0}
+.chat-facts dt{font-size:11px;color:var(--desk-muted)}
+.chat-facts dd{margin:2px 0 0;font-weight:600;font-variant-numeric:tabular-nums}
+.chat-disclosure{padding-top:8px;border-top:1px solid var(--desk-line)}
+.chat-disclosure summary{color:var(--desk-gold)}
+.scenario-inputs{display:grid;gap:6px}
+.scenario-inputs label{display:grid;gap:3px;font-size:12px;color:var(--desk-muted)}
+.scenario-inputs input{min-width:0;width:100%;background:var(--desk-surface);color:var(--desk-text);border:1px solid var(--desk-line);padding:6px;font:inherit}
+.scenario-result{display:block;margin:8px 0;font-size:12px;color:var(--desk-text)}
+.scenario-note{font-size:11px}
+form button{background:var(--desk-gold);color:var(--desk-canvas);border-color:var(--desk-gold)}
+form button:hover{background:var(--desk-text)}
 </style>
-<script src="/chat.js?v=2" defer></script>
+<script src="/chat-components.js?v=2" defer></script>
+<script src="/chat.js?v=6" defer></script>
 <link rel="stylesheet" href="/pro-desk.css?v=1">
 </head>
 <body>
@@ -69,16 +99,19 @@ textarea{min-width:0;flex:1;padding:10px;line-height:1.45}
     </details>
   </header>
   <div id="thread" role="log" aria-label="Chat messages">
-    <p>Ask about Upstox quotes, dividends, IPOs, research, backtests, or platform jobs.</p>
+    <section id="welcome">
+    <h2>What are you researching?</h2>
     <div class="ideas" id="ideas">
-      <button type="button" data-prompt="Show upcoming NSE dividends with the amount per share, ex-date, last eligible buy date, and any announced payout date.">Upcoming dividends</button>
+      <button type="button" data-prompt="Compare PATANJALI and STEELCITY on dividend yield, eligibility and Dividend Watch entry and exit levels.">Compare dividends</button>
       <button type="button" data-prompt="Summarize the Home market overview, including benchmark quotes and FII/DII net flows. Include the timestamps.">Market overview</button>
       <button type="button" data-prompt="Compare PCR at 2% and 3% across the calendar windows and the earlier holdout.">Compare PCR windows</button>
       <button type="button" data-prompt="What is the latest NIFTY quote, and when was it last updated?">Check NIFTY</button>
       <button type="button" data-prompt="What is the latest NIFTY options-chain PCR for the nearest expiry? Include the Upstox timestamp and open interest.">Check intraday PCR</button>
-      <button type="button" data-prompt="Compare the current NIFTY and SENSEX intraday setups. Include the exact levels only if a setup qualifies.">Compare live setups</button>
+      <button type="button" data-prompt="Screen the nearest active NIFTY call and put for a buy-only trade using EMA 9, 20, 100 and RSI 14. Use the exact contracts and 5-minute completed candles. Show entry, stop and target only if the contract qualifies.">Screen an option buy</button>
+      <button type="button" data-prompt="Compare the current buy-only NIFTY and SENSEX intraday setups. Include the exact premium entry, stop and target only if a long call or long put qualifies.">Compare live setups</button>
       <button type="button" data-prompt="What jobs can you run and are any already running?">Check platform jobs</button>
     </div>
+    </section>
   </div>
   <footer>
     <form id="compose">
