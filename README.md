@@ -337,7 +337,7 @@ Build from the committed tree. This keeps local secrets and downloaded data
 out of the Docker build context.
 
 ```sh
-git archive HEAD | docker build -t market-lab -
+git archive HEAD | docker build --load -t market-lab -
 docker run --detach --name market-lab --restart unless-stopped \
   --env-file .env.local -p 127.0.0.1:8810:8810 \
   -v market-lab-data:/app/data market-lab
