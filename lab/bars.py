@@ -3,6 +3,7 @@ for every Nifty 500 / F&O stock and the main indices, cached on disk. Plain poli
 at a time; on HTTP 429 we wait, we do not work around it."""
 import csv
 import io
+from io import StringIO
 import sys
 import time
 import urllib.parse
@@ -68,7 +69,18 @@ def save(sym, tf, df):
 
 def load(sym, tf):
     p = path(sym, tf)
-    return pd.read_pickle(p) if p.exists() else None
+    if p.exists():
+        return pd.read_pickle(p)
+    if tf == "1d":
+        from . import hosted_state
+
+        if hosted_state.enabled():
+            row = hosted_state.database()["market_lab_daily_bars"].find_one({"_id": sym})
+            if row:
+                frame = pd.read_json(StringIO(hosted_state.decode(row["payload"])), orient="split")
+                frame.index = pd.to_datetime(frame.index, utc=True).tz_convert(M.IST)
+                return frame
+    return None
 
 
 def fetch_all(syms, tfs=("5m", "60m", "1d"), fresh_hours=6, log=print):

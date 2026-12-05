@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "dashboard": {"root": ".", "runtime": "container", "entrypoint": "Dockerfile", "command": ["python", "-u", "app.py", "--web"]}
+  },
+  "daemons": {
+    "market-data": {"root": ".", "entrypoint": "Dockerfile", "command": ["python", "-u", "app.py", "--worker"]}
+  },
+  "rewrites": [
+    {"source": "/(.*)", "destination": {"service": "dashboard"}}
+  ]
+}

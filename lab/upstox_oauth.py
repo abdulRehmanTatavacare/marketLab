@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 
 import urllib3
 
+from . import hosted_state
+
 CALLBACK = "/auth/upstox/callback"
 BASE = "https://api.upstox.com/v2/login/authorization"
 ROOT = Path(__file__).resolve().parent.parent
@@ -46,8 +48,11 @@ def start():
     if not key or not secret:
         raise ValueError("Configure the Upstox app key and secret.")
     state = secrets.token_urlsafe(32)
-    with LOCK:
-        _pending = (state, time.monotonic() + 600, key, secret, redirect)
+    if hosted_state.enabled():
+        hosted_state.put("oauth-state:" + hosted_state.hash_token(state), redirect, 600)
+    else:
+        with LOCK:
+            _pending = (state, time.monotonic() + 600, key, secret, redirect)
     return BASE + "/dialog?" + urlencode({
         "client_id": key, "redirect_uri": redirect, "response_type": "code", "state": state,
     })
@@ -56,23 +61,32 @@ def start():
 def complete(host, query):
     global _pending, _session
     try:
-        _, _, redirect = settings()
+        key, secret, redirect = settings()
     except ValueError:
         return "Upstox callback is unavailable.", 503
     if host != urlsplit(redirect).netloc:
         return "Use the registered Upstox callback domain.", 404
     state = query.get("state", "")
-    with LOCK:
-        pending = _pending
-        if (not pending or pending[1] <= time.monotonic() or not state.isascii()
-                or not secrets.compare_digest(state, pending[0]) or pending[4] != redirect):
-            return "Missing, expired, or invalid sign-in state. Start again from Market Lab.", 400
-        _pending = None
+    invalid = "Missing, expired, or invalid sign-in state. Start again from Market Lab."
+    if not state or len(state) > 128 or not state.isascii():
+        return invalid, 400
+    if hosted_state.enabled():
+        saved = hosted_state.get("oauth-state:" + hosted_state.hash_token(state), consume=True)
+        if saved != redirect:
+            return invalid, 400
+    else:
+        with LOCK:
+            pending = _pending
+            if (not pending or pending[1] <= time.monotonic()
+                    or not secrets.compare_digest(state, pending[0]) or pending[4] != redirect):
+                return invalid, 400
+            _pending = None
+        key, secret = pending[2:4]
     code = query.get("code", "")
     if not code or len(code) > 4096 or query.get("error"):
         return "Upstox did not return an authorization code. Start again from Market Lab.", 400
     body = urlencode({
-        "code": code, "client_id": pending[2], "client_secret": pending[3],
+        "code": code, "client_id": key, "client_secret": secret,
         "redirect_uri": redirect, "grant_type": "authorization_code",
     }).encode()
     try:
@@ -91,12 +105,25 @@ def complete(host, query):
     expiry = datetime.combine(now.date(), clock_time(3, 30), IST)
     if now >= expiry:
         expiry += timedelta(days=1)
-    with LOCK:
-        _session = (token, expiry)
+    if hosted_state.enabled():
+        encrypted = hosted_state.cipher().encrypt(token.encode())
+        hosted_state.put("upstox-oauth", encrypted, (expiry - now).total_seconds())
+    else:
+        with LOCK:
+            _session = (token, expiry)
     return "Upstox sign-in succeeded. Return to Market Lab.", 200
 
 
 def access_token():
+    if hosted_state.enabled():
+        from cryptography.fernet import InvalidToken
+        from pymongo.errors import PyMongoError
+
+        try:
+            encrypted = hosted_state.get("upstox-oauth")
+            return hosted_state.cipher().decrypt(encrypted).decode() if encrypted else None
+        except (InvalidToken, PyMongoError):
+            return None
     with LOCK:
         if _session and datetime.now(IST) < _session[1]:
             return _session[0]

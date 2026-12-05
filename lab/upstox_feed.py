@@ -17,6 +17,7 @@ from uuid import uuid4
 import urllib3
 import websocket
 from google.protobuf.message import DecodeError
+from pymongo.errors import PyMongoError
 from upstox_client.feeder.proto.MarketDataFeedV3_pb2 import FeedResponse
 
 from sx import market
@@ -197,7 +198,7 @@ class UpstoxStream:
         archive_error = None
         try:
             self.recorder(snapshot, received, True, True)
-        except (OSError, sqlite3.Error):
+        except (OSError, sqlite3.Error, PyMongoError):
             archive_error = "Upstox snapshot storage is temporarily unavailable."
             if not self.archive_error:
                 LOG.exception("Could not archive Upstox snapshot")

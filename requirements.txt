@@ -4,3 +4,5 @@ tzdata
 upstox-python-sdk==2.31.0
 
 pymongo>=4.10,<5
+
+cryptography>=44,<50

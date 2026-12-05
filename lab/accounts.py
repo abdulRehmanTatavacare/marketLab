@@ -6,11 +6,14 @@ import re
 import secrets
 import time
 from functools import lru_cache
+from datetime import timedelta
 from pathlib import Path
 from threading import Lock
 
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
+
+from . import hosted_state
 
 ROOT = Path(__file__).resolve().parents[1]
 SESSION_SECONDS = 8 * 3600
@@ -42,6 +45,9 @@ def login(username, password):
     if not (valid_name and valid_password):
         return None
     token = secrets.token_urlsafe(32)
+    if hosted_state.enabled():
+        hosted_state.put("session:" + hosted_state.hash_token(token), username, SESSION_SECONDS)
+        return token
     now = time.monotonic()
     with _lock:
         for old in [key for key, (_, expiry) in _sessions.items() if expiry <= now]:
@@ -51,6 +57,8 @@ def login(username, password):
 
 
 def user(token):
+    if hosted_state.enabled():
+        return hosted_state.get("session:" + hosted_state.hash_token(token)) if token else None
     with _lock:
         record = _sessions.get(token)
         if record and record[1] > time.monotonic():
@@ -59,6 +67,12 @@ def user(token):
 
 
 def renew(token):
+    if hosted_state.enabled():
+        key = "session:" + hosted_state.hash_token(token)
+        return bool(hosted_state.ephemeral().update_one(
+            {"_id": key, "expires_at": {"$gt": hosted_state.utcnow()}},
+            {"$set": {"expires_at": hosted_state.utcnow() + timedelta(seconds=SESSION_SECONDS)}},
+        ).matched_count)
     with _lock:
         now = time.monotonic()
         record = _sessions.get(token)
@@ -69,6 +83,10 @@ def renew(token):
 
 
 def logout(token):
+    if hosted_state.enabled():
+        if token:
+            hosted_state.delete("session:" + hosted_state.hash_token(token))
+        return
     with _lock:
         _sessions.pop(token, None)
 

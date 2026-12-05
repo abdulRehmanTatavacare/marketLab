@@ -2,8 +2,7 @@ FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    MARKET_LAB_BIND=0.0.0.0 \
-    PORT=8810
+    MARKET_LAB_BIND=0.0.0.0
 
 WORKDIR /app
 COPY requirements.txt ./

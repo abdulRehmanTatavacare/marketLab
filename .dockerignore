@@ -1,0 +1,7 @@
+.git
+.vercel
+.venv
+.env
+.env.*
+data
+**/__pycache__

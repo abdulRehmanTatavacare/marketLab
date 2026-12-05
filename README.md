@@ -365,3 +365,33 @@ backend, but the complete app needs an always-on process and persistent storage.
 
 The application does not read `UPSTOX_PIN` or `UPSTOX_TOTP_SECRET`. Store
 credentials on the backend host and supply them at runtime.
+
+### Vercel-only services
+
+`vercel.json` declares the same image as a public HTTP service and a
+production-only Vercel Daemon. The worker publishes live quotes, setups,
+and market views to MongoDB. Hosted sign-in sessions and one-use OAuth state
+are shared through MongoDB, and OAuth access tokens are encrypted using the
+configured dashboard password. The nearest-expiry option-chain archive is
+stored in MongoDB in hosted mode. The local SQLite archive remains available
+to the local app.
+
+On Vercel, set `MARKET_LAB_HOSTED=1`, `MARKET_LAB_PUBLIC_ORIGIN` to the
+production HTTPS origin, `MARKET_LAB_PASSWORD` to a non-default password,
+and `MONGO_URI` in the production environment. Set the Upstox read-only token
+and any feature-specific variables from the table above. Both runtime
+services must see the same variables. The hosted HTTP service defaults to
+port 80 and uses temporary local storage for its downloaded cache. MongoDB
+network access must allow the hosted services to connect.
+
+Seed previously computed JSON reports and daily stock bars from the local
+workspace with `python app.py --seed-reports`. This uploads to dedicated
+collections and does not change the original files. The worker also
+checkpoints the forward paper-test and opening-gap reports periodically.
+Older local SQLite snapshots and job records are not copied by the seed
+command. Review MongoDB storage usage as chain snapshots accumulate.
+
+Check `/auth/upstox/callback` on the production domain without an OAuth code
+before changing the registered callback. A Market Lab missing-state response
+confirms routing. To perform a token exchange, the production runtime's
+`UPSTOX_REDIRECT_URI` must exactly match the callback registered in Upstox.

@@ -1,5 +1,6 @@
 """NSE clock in IST (hours, holidays) and plain HTTP helpers shared by the app."""
 import json
+import os
 import time
 import urllib.parse
 import urllib.request
@@ -9,10 +10,13 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from lab.hosted_state import enabled as hosted
+
 IST = ZoneInfo("Asia/Kolkata")
 UA = {"User-Agent": "Mozilla/5.0"}
-DATA = Path(__file__).resolve().parent.parent / "data"
-DATA.mkdir(exist_ok=True)
+DEFAULT_DATA = "/tmp/market-lab" if hosted() else str(Path(__file__).resolve().parent.parent / "data")
+DATA = Path(os.getenv("MARKET_LAB_DATA_DIR", DEFAULT_DATA))
+DATA.mkdir(parents=True, exist_ok=True)
 HOLI = DATA / "holidays.json"
 
 

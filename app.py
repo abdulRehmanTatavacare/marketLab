@@ -7,6 +7,7 @@ import json
 import re
 import threading
 import time
+import sys
 from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -33,6 +34,8 @@ from lab import personal_space as PERSONAL
 from lab import live_quotes as LIVE_QUOTES
 from lab import quote_open_check as QUOTE_CHECK
 from lab import accounts as ACCOUNTS
+from lab import hosted_state as HOSTED
+from lab import hosted_bridge as BRIDGE
 from lab import gap_inputs_backtest as GAP_INPUTS_BACKTEST
 from lab import market_overview as OVERVIEW
 from lab import intraday_setups as SETUPS
@@ -43,9 +46,13 @@ from lab import research as RS
 from lab.strategies import STRATEGIES
 
 ROOT = Path(__file__).resolve().parent
-PORT = int(ACCOUNTS.setting("PORT", "8810"))
+PORT = int(ACCOUNTS.setting("PORT", "80" if HOSTED.enabled() else "8810"))
 BIND = ACCOUNTS.setting("MARKET_LAB_BIND", "127.0.0.1")
 PUBLIC_ORIGIN = ACCOUNTS.setting("MARKET_LAB_PUBLIC_ORIGIN").rstrip("/")
+if HOSTED.enabled() and not PUBLIC_ORIGIN:
+    production_host = ACCOUNTS.setting("VERCEL_PROJECT_PRODUCTION_URL")
+    if production_host:
+        PUBLIC_ORIGIN = "https://" + production_host
 _C = {}
 _DISPLAY_LOG_LOCK = threading.Lock()
 
@@ -379,8 +386,14 @@ def tick(syms, live=None):
 
 
 def quote_universe():
+    watched = BRIDGE.watched_symbols() if HOSTED.enabled() else []
     return [*F.STATE["meta"], *F.INDICES, *U.U["list"], "NIFTY 50",
-            *(sector["index"] for sector in U.SECTORS)]
+            *(sector["index"] for sector in U.SECTORS), *watched]
+
+
+def refresh_hosted():
+    if HOSTED.enabled():
+        BRIDGE.load_updates(sys.modules[__name__])
 
 
 CHAT_JOBS = CHAT.Jobs()
@@ -701,8 +714,15 @@ class Handler(SimpleHTTPRequestHandler):
                     pass
             revision, sent = -1, None
             first = True
+            watch_at = 0.0
             while ACCOUNTS.user(token):
-                revision = feed.wait(revision)
+                if HOSTED.enabled():
+                    if symbols and time.monotonic() >= watch_at:
+                        BRIDGE.watch(symbols)
+                        watch_at = time.monotonic() + 25
+                    refresh_hosted()
+                else:
+                    revision = feed.wait(revision)
                 state, live = feed.snapshot()
                 if panel == "smart":
                     payload = F.snapshot(paths=first, live=(state, live))
@@ -763,7 +783,11 @@ class Handler(SimpleHTTPRequestHandler):
         revision, sent = -1, None
         try:
             while ACCOUNTS.user(token):
-                revision = SETUPS.wait_for_update(revision)
+                if HOSTED.enabled():
+                    refresh_hosted()
+                    time.sleep(1)
+                else:
+                    revision = SETUPS.wait_for_update(revision)
                 snapshots = [SETUPS.snapshot(symbol, strategy) for symbol in SETUPS.SYMBOLS]
                 identity = tuple((item["status"], item.get("as_of") if item["status"] != "closed" else None)
                                  for item in snapshots)
@@ -790,7 +814,14 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(b": connected\n\n")
             self.wfile.flush()
             while True:
-                revision, snapshot = CHAIN.STREAM.wait_for_snapshot(revision)
+                if HOSTED.enabled():
+                    refresh_hosted()
+                    current = CHAIN.STREAM.revision
+                    snapshot = CHAIN.STREAM.snapshot(M.now_ist(), M.market_status()) if current != revision else None
+                    revision = current
+                    time.sleep(1)
+                else:
+                    revision, snapshot = CHAIN.STREAM.wait_for_snapshot(revision)
                 if snapshot is None:
                     self.wfile.write(b": heartbeat\n\n")
                 else:
@@ -803,7 +834,13 @@ class Handler(SimpleHTTPRequestHandler):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == UPSTOX_OAUTH.CALLBACK:
-            message, status = UPSTOX_OAUTH.complete(self.headers.get("Host", ""), q)
+            if HOSTED.enabled() and self.allowed_origin() == PUBLIC_ORIGIN and not q.get("state"):
+                message, status = "Missing OAuth state. Start sign-in from Market Lab.", 400
+            else:
+                try:
+                    message, status = UPSTOX_OAUTH.complete(self.headers.get("Host", ""), q)
+                except ACCOUNTS.PyMongoError:
+                    message, status = "Upstox sign-in storage is temporarily unavailable.", 503
             body = message.encode()
             self.send_response(status)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -820,6 +857,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return super().do_GET()
             return self.send_json({"error": "Sign in to Market Lab."}, 401)
         try:
+            if HOSTED.enabled() and u.path.startswith("/api/"):
+                refresh_hosted()
+                if u.path in {"/api/status", "/api/horizon", "/api/sector", "/api/stock"}:
+                    BRIDGE.load_history(sys.modules[__name__])
+                if u.path in {"/api/options/setups/forward-paper", "/api/market/gap-tracking"}:
+                    BRIDGE.sync_reports(live_only=True)
             if u.path == "/api/personal/portfolio":
                 return self.send_json({"portfolio": ACCOUNTS.load(username)})
             if u.path == "/api/chat/status":
@@ -1058,6 +1101,8 @@ def boot():
 
 def validate_deployment():
     if not PUBLIC_ORIGIN:
+        if HOSTED.enabled():
+            raise SystemExit("Set MARKET_LAB_PUBLIC_ORIGIN to the Vercel production origin.")
         return
     origin = urlparse(PUBLIC_ORIGIN)
     if (origin.scheme != "https" or not origin.hostname or origin.username or origin.password
@@ -1068,7 +1113,19 @@ def validate_deployment():
 
 
 if __name__ == "__main__":
+    if "--seed-reports" in sys.argv:
+        BRIDGE.sync_reports(upload=True)
+        BRIDGE.sync_daily_bars(upload=True)
+        raise SystemExit(0)
     validate_deployment()
-    boot()
+    if HOSTED.enabled() and "--worker" in sys.argv:
+        BRIDGE.sync_reports(live_only=True)
+        BRIDGE.sync_daily_bars()
+        boot()
+        BRIDGE.send_updates(sys.modules[__name__])
+    if HOSTED.enabled():
+        BRIDGE.sync_reports()
+    else:
+        boot()
     print(f"Market LAB: {PUBLIC_ORIGIN or f'http://localhost:{PORT}'}", flush=True)
     ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
