@@ -4,13 +4,13 @@ and a daily job that keeps extending the 5-minute history beyond Yahoo's 60-day 
 import json
 import threading
 import time
-import urllib.parse
 
 import numpy as np
 import pandas as pd
 
 from sm import market as M
 from . import bars as B
+from . import upstox_market as UP
 from . import features as F
 from .engine import cost_frac, trend_mask, windows
 from .report import CANDIDATE
@@ -25,17 +25,13 @@ PAPER_SYMS = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"]
 
 
 def bars(sym, tf):
-    """Cached history merged with a fresh Yahoo pull (30 s memo)."""
+    """Cached history merged with Upstox candles (30 s memo)."""
     key = (sym, tf)
     with _LOCK:
         hit = _CACHE.get(key)
         if hit and time.time() - hit[0] < 30:
             return hit[1]
-    y = urllib.parse.quote(B.yahoo(sym))
-    d = M.get_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{y}?interval={tf}&range={RANGE[tf]}", 20)["chart"]["result"][0]
-    o = d["indicators"]["quote"][0]
-    df = pd.DataFrame({k: o[k] for k in ("open", "high", "low", "close", "volume")},
-                      index=pd.to_datetime(d["timestamp"], unit="s", utc=True).tz_convert(M.IST)).dropna(subset=["open", "high", "low", "close"])
+    df = UP.candles(sym, tf, int(RANGE[tf][:-1])).tz_convert(M.IST)
     df["volume"] = df["volume"].fillna(0)
     t = df.index.hour * 60 + df.index.minute
     df = df[(t >= 555) & (t < 930)]

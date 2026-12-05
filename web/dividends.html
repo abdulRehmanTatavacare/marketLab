@@ -1,0 +1,118 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Dividends</title></head><body>
+<link rel="stylesheet" href="/research-module.css">
+<main class="research-module">
+  <h1>Dividends</h1>
+  <p>Plan around announced NSE ex-dates, record dates, and company payout disclosures.</p>
+  <div class="layout">
+    <section class="panel"><h2>Upcoming cash dividends</h2>
+      <p id="div-status" role="status">Loading NSE corporate actions…</p>
+      <div id="div-list"></div>
+      <p><a href="https://www.nseindia.com/companies-listing/corporate-filings-actions" target="_blank" rel="noopener noreferrer">NSE corporate actions</a></p>
+    </section>
+    <section class="panel">
+      <h2>Capital rotation calculator</h2>
+      <form id="div-calculator" class="fields">
+        <label>Dividend <select id="div-select" required></select></label>
+        <label>Shares <input id="div-shares" type="number" min="1" step="1" required></label>
+        <label>Buy price per share (₹) <input id="div-buy" type="number" min=".01" step=".01" required></label>
+        <label>Exit price per share (₹) <input id="div-sell" type="number" min=".01" step=".01" required></label>
+        <label>Trading costs (₹) <input id="div-cost" type="number" min="0" step=".01" value="0" required></label>
+        <label>Estimated dividend tax (₹) <input id="div-tax" type="number" min="0" step=".01" value="0" required></label>
+        <button type="submit">Calculate</button>
+      </form>
+      <dl id="div-result" class="metrics" hidden></dl>
+      <p>For a regular delivery position, eligibility generally requires buying by the last cum-dividend session. From the ex-date, eligible holders can sell and retain the entitlement. Sale proceeds and the later dividend credit become available separately.</p>
+      <p>The ex-date price can fall by the dividend amount or more. Compare the price move, costs and taxes before rotating capital.</p>
+    </section>
+  </div>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const money = new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR"});
+const dateFormat = new Intl.DateTimeFormat("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium"});
+const day = value => value ? dateFormat.format(new Date(value + "T00:00:00+05:30")) : "Unannounced";
+let calendar = [];
+let choices = [];
+function node(tag, text) {
+  const item = document.createElement(tag);
+  item.textContent = text;
+  return item;
+}
+function entry(row) {
+  const card = node("article","");
+  card.className = "entry";
+  const heading = node("h3",row.symbol + " · " + row.name);
+  const clocks = node("dl","");
+  clocks.className = "metrics";
+  const payout = row.pay_by ? "By " + day(row.pay_by) : "Date unannounced";
+  for (const [label,value] of [
+    ["Dividend per share",row.amount == null ? "See filing" : money.format(row.amount)],
+    ["Last eligible buy",day(row.last_buy)],["Ex-date / earliest eligible exit",day(row.sell_from)],
+    ["Record date",day(row.record_date)],["Payout",payout]
+  ]) {
+    const box = node("div","");
+    box.append(node("dt",label),node("dd",value));
+    clocks.append(box);
+  }
+  const source = node("a","Exchange filing");
+  source.href = row.link;
+  source.target = "_blank";
+  source.rel = "noopener noreferrer";
+  card.append(heading,node("small",row.subject),clocks);
+  if (!row.pay_by && row.declared) {
+    const marker = new Date(Date.parse(row.declared + "T00:00:00+05:30") + 30 * 86400000);
+    const guide = node("p","Declared " + day(row.declared) + " · 30-day statutory marker " + dateFormat.format(marker) + ". Company payment date unannounced.");
+    const law = node("a","Companies Act §127");
+    law.href = "https://www.indiacode.nic.in/bitstream/123456789/2114/5/A2013-18.pdf";
+    law.target = "_blank";
+    law.rel = "noopener noreferrer";
+    guide.append(" ",law);
+    card.append(guide);
+  }
+  card.append(source);
+  return card;
+}
+el("div-calculator").addEventListener("submit",event => {
+  event.preventDefault();
+  const row = choices[Number(el("div-select").value)];
+  if (!row || !el("div-calculator").reportValidity()) return;
+  const [shares,buy,sell,cost,tax] = ["shares","buy","sell","cost","tax"].map(id => el("div-" + id).valueAsNumber);
+  if (![shares,buy,sell,cost,tax].every(Number.isFinite)) return;
+  const dividend = shares * row.amount;
+  const returns = (sell - buy) * shares + dividend - cost - tax;
+  const exitBreakEven = buy + (cost + tax - dividend) / shares;
+  const list = el("div-result");
+  list.replaceChildren(...[
+    ["Gross dividend",dividend],["Price P&L",(sell-buy)*shares],["After input costs and dividend tax",returns],
+    ["Break-even exit price",exitBreakEven]
+  ].map(([label,value]) => {
+    const box = node("div","");
+    box.append(node("dt",label),node("dd",money.format(value)));
+    return box;
+  }));
+  list.hidden = false;
+});
+el("div-calculator").addEventListener("input", () => { el("div-result").hidden = true; });
+async function loadDividends() {
+  try {
+    const response = await fetch("/api/market/dividends",{cache:"no-store"});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    calendar = data.dividends;
+    choices = calendar.filter(row => row.amount != null);
+    el("div-list").replaceChildren(...calendar.map(entry));
+    el("div-select").replaceChildren(...choices.map((row,i) => {
+      const option = node("option",row.symbol + " · " + day(row.ex_date));
+      option.value = i;
+      return option;
+    }));
+    el("div-calculator").querySelector("button").disabled = !choices.length;
+    el("div-status").textContent = calendar.length ? calendar.length + " exchange-listed events in the next 90 days."
+      : "No cash dividends are listed in the upcoming NSE calendar.";
+  } catch (error) {
+    el("div-status").textContent = error.message || "Could not load NSE corporate actions.";
+    el("div-calculator").querySelector("button").disabled = true;
+  }
+}
+loadDividends();
+</script></body></html>

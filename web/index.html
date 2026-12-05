@@ -6,51 +6,89 @@
 <title>Market Lab</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="/live-feed.js"></script>
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
-<style>
-html,body{margin:0;background:#edf0f3}
-.section{display:block}
-.divider{height:1px;background:#d9dee6;margin:8px 22px 6px}
-#disc{position:sticky;top:0;z-index:50;background:#fff7e0;border-bottom:1px solid #f1d58a;color:#6b4e00;font:12px Inter,system-ui,sans-serif;padding:7px 22px;text-align:center}
-#boot{font:13px Inter,system-ui,sans-serif;color:#6b7487;padding:40px;text-align:center}
-</style>
+<link rel="stylesheet" href="/platform.css">
+<script src="/platform.js" defer></script>
 </head>
 <body>
-<!-- Each part keeps its own styles and code inside its own shadow root, so the two never clash
-     and more parts can be added below the same way. -->
-<div id="disc"><b>Educational software · not investment advice.</b> Everything on this page is computed on your own computer from public data. Patterns and backtests are not recommendations. You are responsible for your own trades.</div>
-<div id="boot">Loading the dashboard…</div>
-<div class="section" id="smart-host"></div>
-<div class="divider"></div>
-<div class="section" id="sector-host"></div>
-<div class="divider"></div>
-<div class="section" id="lab-host"></div>
+<header class="platform-header">
+  <div class="platform-bar">
+    <a class="brand" href="#home" aria-label="Market Lab home">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span>Market Lab</span>
+    </a>
+    <div class="platform-actions">
+      <button id="upstox-connect" class="platform-button" type="button">Sign in to Upstox</button>
+      <button id="market-logout" class="platform-button" type="button">Sign out</button>
+      <button id="chat-toggle" class="platform-button primary" type="button" aria-haspopup="dialog">Chat</button>
+    </div>
+  </div>
+  <nav class="platform-nav" aria-label="Market Lab modules">
+    <a href="#home">Home</a>
+    <a href="#personal-host">Personal Space</a>
+    <a href="#gap-host">Opening Gap Backtest</a>
+    <a href="#sector-host">Sector Map</a>
+    <a href="#lab-host">Swing Trading</a>
+    <a href="#setups-host">Intraday Setups</a>
+    <a href="#chain-host">Option Chain</a>
+    <a href="#options-host">Options Backtests</a>
+    <a href="#events-host">News &amp; Events</a>
+    <a href="#dividends-host">Dividends</a>
+    <a href="#long-term-host">Long-Term Research</a>
+  </nav>
+  <p id="upstox-connect-status" class="connection-feedback" role="status"></p>
+</header>
+<dialog id="chat-modal" aria-label="Market Lab Chat">
+  <form method="dialog"><button type="submit">Close chat</button></form>
+  <iframe id="chat-frame" title="Market Lab Chat"></iframe>
+</dialog>
+<main class="platform-content" aria-label="Market Lab dashboard">
+  <section class="market-overview" id="market-overview" aria-label="Market overview" hidden>
+    <div class="overview-strip" id="overview-strip">
+      <article><small>NIFTY</small><strong>—</strong></article>
+      <article><small>SENSEX</small><strong>—</strong></article>
+      <article><small>GIFT NIFTY</small><strong>—</strong></article>
+      <article><small>NIFTY opening outlook</small><strong>—</strong></article>
+      <article><small>Market sentiment</small><strong>—</strong></article>
+    </div>
+    <details class="overview-details">
+      <summary>Global indices and FII/DII flows</summary>
+      <p id="overview-status" role="status">Loading market data…</p>
+      <div class="overview-columns">
+        <div><h2>Global indices</h2><div id="overview-global" class="overview-global"></div></div>
+        <div><h2>FII / DII cash flows</h2><div id="overview-flows"></div>
+        <small>NSE provisional daily figures · NSE, BSE and MSEI combined</small></div>
+      </div>
+      <p class="overview-method">Opening outlook uses GIFT NIFTY’s move since the last Indian cash close, with a flat band of ±0.35%. Sentiment weights regional equity moves, fresh domestic or offshore cues, and the latest eligible cash flows.</p>
+    </details>
+  </section>
+  <div class="module" id="personal-host" hidden></div>
+  <div class="module" id="gap-host" hidden></div>
+  <div class="module" id="smart-host" hidden></div>
+  <div class="module" id="sector-host" hidden></div>
+  <div class="module" id="lab-host" hidden></div>
+  <div class="module" id="setups-host" hidden></div>
+  <div class="module" id="chain-host" hidden></div>
+  <div class="module" id="options-host" hidden></div>
+  <div class="module" id="events-host" hidden></div>
+  <div class="module" id="dividends-host" hidden></div>
+  <div class="module" id="long-term-host" hidden></div>
+</main>
+<footer class="platform-footer">For research and paper trading. Market Lab places no orders.</footer>
 <script>
-async function mount(hostId, url) {
-  const html = await (await fetch(url, {cache: "no-store"})).text();
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  const host = document.getElementById(hostId), root = host.attachShadow({mode: "open"});
-  // the part's page styles were written for a whole page: :root and body become the part itself
-  const css = [...doc.querySelectorAll("style")].map(s => s.textContent).join("\n")
-    .replace(/:root/g, ":host").replace(/html,body\{/g, ":host{display:block;");
-  const code = [...doc.querySelectorAll("script:not([src])")].map(s => s.textContent);
-  doc.querySelectorAll("script").forEach(s => s.remove());
-  root.innerHTML = `<style>${css}</style>` + doc.body.innerHTML;
-  // its code looks things up in its own part only
-  const scoped = new Proxy(document, {get(t, p) {
-    if (p === "getElementById") return id => root.getElementById(id);
-    if (p === "querySelector") return s => root.querySelector(s);
-    if (p === "querySelectorAll") return s => root.querySelectorAll(s);
-    const v = t[p]; return typeof v === "function" ? v.bind(t) : v;
-  }});
-  code.forEach(c => new Function("document", c)(scoped));
-}
-(async () => {
-  await mount("smart-host", "/smart.html");
-  document.getElementById("boot").remove();
-  await mount("sector-host", "/sector.html");
-  await mount("lab-host", "/lab.html");
-})();
+document.getElementById("market-logout").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/auth/logout", {method:"POST"});
+    if (!response.ok && response.status !== 401) throw new Error("Sign out failed.");
+    location.reload();
+  } catch {
+    button.textContent = "Retry sign out";
+    button.disabled = false;
+  }
+});
 </script>
 </body>
 </html>

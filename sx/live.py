@@ -1,102 +1,97 @@
-"""Live state of the sector map.
-
-- every NSE index (allIndices) every 15 s: today, week, month, year, PE, breadth
-- every Nifty 500 stock (NSE market-watch, one call) every 15 s: price, change, volume, value
-- the sector indices Yahoo carries, and the stocks of whatever sector or stock is open on the
-  page, from Yahoo's batch feed every 5 s (2-3 s behind NSE)
-- each sector index's members (NSE market-watch) once an hour
-Every 5 minutes the sectors' moves are recorded, so the day can be replayed and each bubble
-can show where it was 30 minutes ago."""
+"""Upstox quotes and intraday replay for the sector map."""
 import json
-import threading
 import time
-import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from threading import Lock
 
-import numpy as np
 import pandas as pd
+import urllib3
 
 from . import market as M
 from . import universe as U
+from lab import upstox_market as UP
 
-SPARK = "https://query2.finance.yahoo.com/v7/finance/spark?symbols={}&range=1d&interval=1m"
 DAYS = M.DATA / "days"
 DAYS.mkdir(exist_ok=True)
-S = {"indices": {}, "stocks": {}, "members": {}, "spark": {}, "focus": [], "focus_until": 0, "day": {"snaps": []},
-     "time": None, "errors": 0, "slow_until": 0}
-LOCK = threading.Lock()
+S = {"indices": {}, "stocks": {}, "day": {"snaps": []},
+     "time": None, "errors": 0}
+_REPLAY_LOCK = Lock()
+_REPLAY_CACHE = {}
 
 
-def all_indices():
-    d = M.get_json("https://www.nseindia.com/api/allIndices")
-    out = {}
-    for r in d["data"]:
-        f = lambda k: U._f(r.get(k))
-        last, wk = f("last"), f("oneWeekAgoVal")
-        out[r["index"]] = {"name": r["index"], "last": last, "pct": f("percentChange"), "chg": f("variation"), "prev": f("previousClose"),
-                           "w1": round((last / wk - 1) * 100, 2) if last and wk else None, "m1": f("perChange30d"), "y1": f("perChange365d"),
-                           "pe": f("pe"), "adv": f("advances"), "dec": f("declines"), "high52": f("yearHigh"), "low52": f("yearLow"),
-                           "open": f("open")}
-    return out
-
-
-def watch(index):
-    q = urllib.parse.quote(index)
-    d = M.get_json(f"https://www.nseindia.com/api/NextApi/apiClient/marketWatchApi?functionName=getIndicesData&symbol={q}")["data"]["data"]
-    return {r["symbol"]: {"sym": r["symbol"], "ltp": r.get("lastPrice"), "pct": r.get("pChange"), "prev": r.get("previousClose"),
-                          "open": r.get("open"), "high": r.get("dayHigh"), "low": r.get("dayLow"), "volume": r.get("totalTradedVolume") or 0,
-                          "value_cr": round((r.get("totalTradedValue") or 0) / 1e7, 2), "ffmc": r.get("ffmc") or 0,
-                          "high52": r.get("yearHigh"), "low52": r.get("yearLow"), "name": (r.get("companyName") or r["symbol"]).title()}
-            for r in d if r.get("series") == "EQ"}
-
-
-def spark(symbols):
-    out = {}
-    for i in range(0, len(symbols), 20):
-        try:
-            d = json.loads(M.get(SPARK.format(",".join(urllib.parse.quote(s) for s in symbols[i:i + 20]))))
-        except Exception as e:
-            S["errors"] += 1
-            if "429" in str(e):
-                S["slow_until"] = time.time() + 120
-                break
+def _saved_replay(today):
+    current = S["day"]
+    if current.get("date") == today.isoformat() and len(current["snaps"]) >= 2:
+        return {"date": today.isoformat(), "source": "Recorded quotes", "snaps": list(current["snaps"])}
+    for path in sorted(DAYS.glob("????-??-??.json"), reverse=True):
+        if path.stem > today.isoformat():
             continue
-        for res in d["spark"]["result"]:
-            r = (res.get("response") or [None])[0]
-            if not r or not r.get("timestamp"):
-                continue
-            m = r["meta"]
-            cl = pd.Series(r["indicators"]["quote"][0]["close"], index=pd.to_datetime(r["timestamp"], unit="s", utc=True)).dropna()
-            out[res["symbol"]] = {"ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose"), "time": m.get("regularMarketTime"),
-                                  "closes": cl}
-        time.sleep(0.08)
-    return out
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if len(data.get("snaps", [])) >= 2:
+            return {"date": path.stem, "source": "Recorded quotes", "snaps": data["snaps"]}
+    return None
 
 
-def focus(syms):
-    """The page asks for these stocks to be refreshed every few seconds (the open sector or stock)."""
-    S["focus"] = [s for s in syms if s in U.U["list"]][:120]
-    S["focus_until"] = time.time() + 60
+def _candle_moves(symbol, now, day=None):
+    bars = UP.candles(symbol, "5m", 8, include_today=M.is_open()).tz_convert(M.IST)
+    minutes, _ = M.session_minutes(bars.index)
+    closes = bars["close"][(minutes >= 0) & (minutes < 375) & (bars.index + pd.Timedelta(minutes=5) <= now)].dropna()
+    if day is None:
+        counts = closes.groupby(closes.index.date).size()
+        day = next((key for key in reversed(counts.index) if counts[key] >= 2), None)
+    current = closes[closes.index.date == day]
+    previous = closes[closes.index.date < day] if day else closes.iloc[:0]
+    if current.empty or previous.empty or previous.iloc[-1] <= 0:
+        return day, {}
+    minutes, _ = M.session_minutes(current.index)
+    return day, {int(minute) + 5: round(float(move), 3)
+                 for minute, move in zip(minutes, (current / previous.iloc[-1] - 1) * 100)}
+
+
+def replay_session():
+    """Prefer recorded frames, otherwise reconstruct the last available session from Upstox."""
+    now = M.now_ist()
+    saved = _saved_replay(now.date())
+    if saved and saved["date"] == now.date().isoformat():
+        return saved
+    with _REPLAY_LOCK:
+        if _REPLAY_CACHE.get("date") == now.date() and time.monotonic() < _REPLAY_CACHE["until"]:
+            return _REPLAY_CACHE["value"]
+        try:
+            day, nifty = _candle_moves("NIFTY 50", now)
+            if day is None or len(nifty) < 2 or saved and saved["date"] >= day.isoformat():
+                return saved
+            def sector_moves(sector):
+                try:
+                    return sector["name"], _candle_moves(sector["index"], now, day)[1]
+                except (OSError, urllib3.exceptions.HTTPError, KeyError, ValueError):
+                    return sector["name"], {}
+            with ThreadPoolExecutor(max_workers=5) as pool:
+                sectors = dict(pool.map(sector_moves, U.SECTORS))
+            frames = [{"m": minute, "nifty": value,
+                       "sec": {name: path[minute] for name, path in sectors.items() if minute in path}}
+                      for minute, value in sorted(nifty.items())]
+            frames = [frame for frame in frames if frame["sec"]]
+            result = ({"date": day.isoformat(), "source": "Upstox five-minute candles", "snaps": frames}
+                      if len(frames) >= 2 else saved)
+            _REPLAY_CACHE.update(date=now.date(), until=time.monotonic() + 300, value=result)
+            return result
+        except (OSError, urllib3.exceptions.HTTPError, KeyError, ValueError):
+            if saved:
+                return saved
+            raise
 
 
 def price(sym):
-    """Best live price for a stock: Yahoo (seconds old) if it is being watched, else NSE (a minute)."""
-    st = S["stocks"].get(sym) or {}
-    y = S["spark"].get(sym + ".NS")
-    if y and y["ltp"] and time.time() - (y.get("time") or 0) < 120:
-        prev = st.get("prev") or y["prev"]
-        return {**st, "ltp": y["ltp"], "pct": round((y["ltp"] / prev - 1) * 100, 2) if prev else st.get("pct"), "live": True}
-    return st
+    return S["stocks"].get(sym, {})
 
 
 def index_value(name):
-    """An index's level and move, Yahoo-fresh when Yahoo carries it."""
-    ix = dict(S["indices"].get(name) or {})
-    y = U.YAHOO.get(name)
-    g = S["spark"].get(y) if y else None
-    if g and g["ltp"] and g["prev"]:
-        ix.update(last=round(g["ltp"], 2), pct=round((g["ltp"] / g["prev"] - 1) * 100, 2), live=True)
-    return ix
+    return S["indices"].get(name, {})
 
 
 def record():
@@ -113,45 +108,34 @@ def record():
         if v is not None:
             snap["sec"][sec["name"]] = v
     d["snaps"].append(snap)
-    (DAYS / f"{M.now_ist().date()}.json").write_text(json.dumps(d))
+    path = DAYS / f"{d['date']}.json"
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(d))
+    temp.replace(path)
+
 
 
 def run(log=print):
-    last = {"idx": 0, "watch": 0, "members": 0, "fast": 0, "day": None}
+    day = None
     while True:
         try:
             today = M.now_ist().date()
-            if last["day"] != today:
-                p = DAYS / f"{today}.json"
-                S["day"] = json.loads(p.read_text()) if p.exists() else {"snaps": []}
-                last["day"] = today
-            live = M.is_open()
-            if time.time() - last["idx"] >= (15 if live else 300):
-                S["indices"] = all_indices() or S["indices"]
-                last["idx"] = time.time()
-            if time.time() - last["watch"] >= (15 if live else 300):
-                S["stocks"] = watch("NIFTY 500") or S["stocks"]
-                last["watch"] = time.time()
-            if time.time() - last["members"] >= 3600:
-                mem = {}
-                for sec in U.SECTORS:
-                    try:
-                        mem[sec["index"]] = watch(sec["index"])
-                    except Exception:
-                        pass
-                    time.sleep(0.3)
-                S["members"] = mem or S["members"]
-                last["members"] = time.time()
-            if time.time() > S["slow_until"] and (live or time.time() - last["fast"] > 300):
-                ys = list(dict.fromkeys(U.YAHOO.values()))
-                if time.time() < S["focus_until"]:
-                    ys += [s + ".NS" for s in S["focus"]]
-                got = spark(ys)
-                with LOCK:
-                    S["spark"].update(got)
-                last["fast"] = time.time()
-            record()
-            S["time"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        except Exception as e:
-            log(f"live: {e}")
-        time.sleep(5 if M.is_open() else 30)
+            if day != today:
+                replay = DAYS / f"{today}.json"
+                data = json.loads(replay.read_text()) if replay.exists() else {"snaps": []}
+                S["day"] = {**data, "date": today.isoformat()}
+                day = today
+            indices = ["NIFTY 50", *(sector["index"] for sector in U.SECTORS)]
+            quotes = UP.quotes([*indices, *U.U["list"]])
+            S["indices"] = {name: {**quotes[name], "last": quotes[name]["ltp"]}
+                            for name in indices if name in quotes}
+            S["stocks"] = {symbol: {**quotes[symbol], "name": info["name"],
+                                    "live": M.is_open() and time.time() - (quotes[symbol]["time"] or 0) < 120}
+                           for symbol, info in U.U["list"].items() if symbol in quotes}
+            S.update(time=datetime.now(timezone.utc).isoformat(timespec="seconds"), errors=0)
+            if M.is_open() and S["indices"]:
+                record()
+        except Exception as error:
+            S["errors"] += 1
+            log(f"sector Upstox quotes: {error}")
+        time.sleep(5 if M.is_open() else 60)

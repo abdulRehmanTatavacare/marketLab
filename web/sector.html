@@ -178,7 +178,7 @@ table.ag td{padding:2px 4px;text-align:right;font-family:"JetBrains Mono";font-s
 <header>
   <div><h1>Sector Map</h1><div class="sub">Which sectors are running, what is moving them, and the stocks inside</div></div>
   <div class="sp"></div>
-  <span class="pill" id="livep"><span class="dot"></span>Live · NSE indices</span>
+  <span class="pill" id="livep"><span class="dot"></span>Live · Upstox</span>
   <div class="seg" id="ranges"><button data-r="today" class="on">Today</button><button data-r="w1">1 week</button><button data-r="m1">1 month</button><button data-r="m3">3 months</button></div>
   <div class="search"><input id="q" placeholder="Find a sector or stock" autocomplete="off"><div id="results"></div></div>
   <a class="pill" href="#" onclick="window.scrollTo({top:0,behavior:'smooth'});return false">Smart money ↑</a>
@@ -188,7 +188,7 @@ table.ag td{padding:2px 4px;text-align:right;font-family:"JetBrains Mono";font-s
   <div class="main"><div id="view"></div><div id="bottom"></div></div>
   <div class="side" id="side"></div>
 </div>
-<div class="foot">A technical screen built from NSE and Yahoo data · prices 2-3 s behind NSE for what is on screen, about a minute for the rest · not investment advice</div>
+<div class="foot">Live stock and index quotes from Upstox</div>
 <div class="tipc" id="tip"></div>
 <div id="modal"><div class="box">
   <div style="display:flex;justify-content:space-between;align-items:flex-start"><div><div style="font-size:22px;font-weight:800" id="mname"></div><div class="muted" id="msub"></div><div style="font-size:15px;font-weight:700;margin-top:3px" id="mprice"></div></div><button class="close" style="position:static" id="mx">✕</button></div>
@@ -196,6 +196,7 @@ table.ag td{padding:2px 4px;text-align:right;font-family:"JetBrains Mono";font-s
   <div class="mg"><div><div id="mcw"><div id="mc"></div><canvas id="mo"></canvas></div><div class="evs" id="mev"></div><div id="rpt"></div></div><div class="lv"><div id="tpanel"></div><div id="mlv"></div></div></div>
   <div class="muted" style="font-size:11px;margin-top:8px">Scroll or pinch to zoom · drag to move · switch each layer above · the last candle updates live every 3 seconds</div>
 </div></div>
+<script src="/live-feed.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -205,6 +206,7 @@ const rs = x => x == null ? "–" : "₹" + Number(x).toLocaleString("en-IN", {m
 const RL = {today: "Today", w1: "1 week", m1: "1 month", m3: "3 months"};
 const IST = d => new Date(d).toLocaleDateString("en-IN", {timeZone: "Asia/Kolkata", day: "numeric"});
 let ST = {view: "horizon", range: "today", sector: null, stock: null}, DATA = null, AT = null, PLAY = null, SEEN = {};
+let REPLAY = null, FRAME = -1, REPLAY_LOAD = 0;
 
 // ---------- routing: #/ , #/sector/Energy , #/stock/RELIANCE ----------
 function go(view, arg) {
@@ -213,13 +215,15 @@ function go(view, arg) {
 }
 addEventListener("hashchange", route);
 function route() {
-  const [, v, a] = location.hash.split("/");
+  const hash = location.hash;
+  if (location.pathname !== "/sector.html" && !hash.startsWith("#/") && !["#sector-host", "#sectormap"].includes(hash)) return;
+  const [, v, a] = hash.split("/");
   ST.view = v === "sector" ? "sector" : v === "stock" ? "stock" : "horizon";
   ST.sector = v === "sector" ? decodeURIComponent(a) : ST.view === "stock" ? ST.sector : null;
   ST.stock = v === "stock" ? decodeURIComponent(a) : null;
-  AT = null; load(true);
+  resetReplay(); load(true);
 }
-$("ranges").onclick = e => { const r = e.target.dataset.r; if (!r) return; ST.range = r; [...$("ranges").children].forEach(b => b.classList.toggle("on", b.dataset.r === r)); AT = null; load(true); };
+$("ranges").onclick = e => { const r = e.target.dataset.r; if (!r) return; ST.range = r; [...$("ranges").children].forEach(b => b.classList.toggle("on", b.dataset.r === r)); resetReplay(); load(true); };
 
 // ---------- search ----------
 let QT;
@@ -245,6 +249,7 @@ async function load(fresh) {
     DATA = d;
     crumbs();
     if (ST.view === "horizon") horizon(fresh); else if (ST.view === "sector") sector(fresh); else stock(fresh);
+    if (latestSectorTick) applySectorTick(latestSectorTick);
     flash();
   } catch (e) { $("view").innerHTML = `<div class="loading">Could not load (${esc(e.message)}). Retrying…</div>`; }
 }
@@ -270,8 +275,12 @@ function hValues() {
   let nv = d.nifty.v;
   if (AT != null) {
     const at = (p, m) => { let v = null; for (const q of p) { if (q[0] <= m && q[1] != null) v = q[1]; } return v; };
-    nv = at(d.snaps.map(s => [s.m, s.nifty]), AT);
-    secs.forEach(s => { s.v = at(s.path, AT); s.trail = at(s.path, AT - 30); });
+    nv = at(REPLAY.snaps.map(s => [s.m, s.nifty]), AT);
+    secs.forEach(s => {
+      const path = REPLAY.snaps.map(frame => [frame.m, frame.sec[s.name]]);
+      s.v = at(path, AT);
+      s.trail = at(path, AT - 30);
+    });
   }
   return {secs: secs.filter(s => s.v != null), nv};
 }
@@ -279,10 +288,10 @@ function horizon(fresh) {
   const v = $("view");
   if (fresh || !$("hsvg")) {
     v.innerHTML = `<div class="vt"><b>Sector horizon · ${RL[ST.range]}</b><div>Higher = stronger · above the glowing NIFTY line = beating the market · click a sector to open it</div></div>
-      ${ST.range === "today" ? `<div class="replay"><button id="play">▶ Replay today</button><span class="muted" id="at">Now · live</span><input type="range" id="slider" min="0" max="375" value="375"></div>` : ""}
+      ${ST.range === "today" ? `<div class="replay"><button id="play">▶ Replay session</button><button id="replay-now" hidden>Now</button><span class="muted" id="at" role="status">Current quotes</span><input type="range" id="slider" aria-label="Replay position" min="0" max="0" value="0" disabled></div>` : ""}
       <svg id="hsvg" class="fade-in" width="100%" height="100%"></svg>
       <div class="legend"><i style="background:var(--up)"></i>Up <i style="background:var(--down)"></i>Down &nbsp; Bigger bubble = bigger sector &nbsp; Light trail = where it was 30 minutes ago &nbsp; <span class="badge">RUNNING</span> = 1%+ ahead of NIFTY ${ST.range === "today" ? "today" : RL[ST.range]}</div>`;
-    if (ST.range === "today") { $("slider").oninput = slide; $("play").onclick = play; }
+    if (ST.range === "today") { $("slider").oninput = slide; $("play").onclick = play; $("replay-now").onclick = resetReplay; }
   }
   drawHorizon(); hSide(); hBottom();
 }
@@ -344,20 +353,73 @@ function drawHorizon() {
   } else { svg.dataset.range = ST.range; svg.innerHTML = `<g id="static">${g}</g><g id="tails">${tails}</g><g id="bubs">${bubs}</g>`; }
   svg.querySelectorAll(".bub").forEach(b => {
     b.onclick = () => go("sector", b.dataset.s);
-    b.onmousemove = e => { const s = DATA.sectors.find(x => x.name === b.dataset.s); if (!s) return;
+    b.onmousemove = e => { const s = secs.find(x => x.name === b.dataset.s); if (!s) return;
       showTip(`<b>${esc(s.name)}</b> <span class="muted">${esc(s.index)}</span><table><tr><td>${RL[ST.range]}</td><td class="${cls(s.v)}">${pc(s.v)}</td></tr><tr><td>Rank</td><td>#${s.rank} of 20</td></tr><tr><td>Stocks inside</td><td>${s.n}</td></tr>${s.rank_open ? `<tr><td>At the open</td><td>#${s.rank_open}</td></tr>` : ""}</table><div class="muted" style="margin-top:4px">Click to open</div>`, e); };
     b.onmouseleave = hideTip;
   });
 }
-function nowMin() { const s = DATA.snaps; return s.length ? s.at(-1).m : 0; }
-function slide() { const v = +$("slider").value; AT = v >= nowMin() ? null : v; $("at").textContent = AT == null ? "Now · live" : "At " + hm(AT); drawHorizon(); }
+function pauseReplay() {
+  clearInterval(PLAY);
+  PLAY = null;
+  if ($("play")) $("play").textContent = FRAME >= 0 && FRAME < REPLAY.snaps.length - 1 ? "▶ Resume" : "▶ Replay session";
+}
+function resetReplay() {
+  ++REPLAY_LOAD;
+  FRAME = -1;
+  AT = null;
+  REPLAY = null;
+  pauseReplay();
+  if (!$("slider")) return;
+  $("slider").disabled = true;
+  $("slider").value = 0;
+  $("play").disabled = false;
+  $("replay-now").hidden = true;
+  $("at").textContent = "Current quotes";
+  if (DATA && ST.view === "horizon" && ST.range === "today") drawHorizon();
+}
+function applyReplayFrame(index) {
+  FRAME = index;
+  AT = REPLAY.snaps[index].m;
+  $("slider").value = index;
+  $("at").textContent = REPLAY.date + " · " + hm(AT) + " IST";
+  $("at").title = REPLAY.source;
+  drawHorizon();
+}
+function slide() {
+  if (!REPLAY) return;
+  pauseReplay();
+  applyReplayFrame(Number($("slider").value));
+  pauseReplay();
+}
 function hm(m) { const t = 555 + m; return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); }
-function play() {
-  if (PLAY) { clearInterval(PLAY); PLAY = null; $("play").textContent = "▶ Replay today"; return; }
-  if (!DATA.snaps.length) return;
-  AT = DATA.snaps[0].m; $("play").textContent = "⏸ Pause";
-  PLAY = setInterval(() => { AT += 5; if (AT >= nowMin()) { AT = null; clearInterval(PLAY); PLAY = null; $("play").textContent = "▶ Replay today"; }
-    $("slider").value = AT ?? 375; $("at").textContent = AT == null ? "Now · live" : "At " + hm(AT); drawHorizon(); }, 380);
+async function play() {
+  if (PLAY) { pauseReplay(); return; }
+  if (!REPLAY) {
+    const generation = ++REPLAY_LOAD;
+    $("play").disabled = true;
+    $("at").textContent = "Loading recorded session…";
+    try {
+      const response = await fetch("/api/sector/replay", {cache:"no-store"});
+      const replay = await response.json();
+      if (generation !== REPLAY_LOAD) return;
+      if (!response.ok || replay.snaps.length < 2) throw new Error(replay.error || "No session is available.");
+      REPLAY = replay;
+      $("slider").max = replay.snaps.length - 1;
+      $("slider").disabled = false;
+      $("replay-now").hidden = false;
+    } catch {
+      if (generation === REPLAY_LOAD) $("at").textContent = "No replay session available. Try again.";
+      return;
+    } finally {
+      if (generation === REPLAY_LOAD) $("play").disabled = false;
+    }
+  }
+  if (FRAME < 0 || FRAME >= REPLAY.snaps.length - 1) applyReplayFrame(0);
+  $("play").textContent = "⏸ Pause";
+  PLAY = setInterval(() => {
+    applyReplayFrame(FRAME + 1);
+    if (FRAME === REPLAY.snaps.length - 1) pauseReplay();
+  }, 380);
 }
 function hSide() {
   const d = DATA, secs = d.sectors.filter(s => s.v != null).sort((a, b) => b.v - a.v), mx = Math.max(1, ...secs.map(s => Math.abs(s.v)));
@@ -370,15 +432,9 @@ function hSide() {
     + `<h3>Climbing the ranks <small>${since}</small></h3>` + (cl.filter(c => c.d > 0).sort((a, b) => b.d - a.d).slice(0, 4).map(c => `<div class="kv"><span>${esc(c.name)}</span><span class="mono">#${c.from} → #${c.to} <b class="up">▲${c.d}</b></span></div>`).join("") || '<div class="muted">Builds through the day.</div>')
     + `<h3>Slipping</h3>` + (cl.filter(c => c.d < 0).sort((a, b) => a.d - b.d).slice(0, 4).map(c => `<div class="kv"><span>${esc(c.name)}</span><span class="mono">#${c.from} → #${c.to} <b class="down">▼${-c.d}</b></span></div>`).join("") || '<div class="muted">–</div>')
     + `<h3>All 20 sectors · ${RL[ST.range]} <small>above the line = beating NIFTY</small></h3>${list}`
-    + `<h3>News &amp; policy radar <small>last 30 days · headlines as published</small></h3>` + d.news.map(h => newsItem(h, h.sector)).join("")
+    + `<p><a href="#events-host">Open News &amp; Events</a></p>`
     + `<h3>How to read the map</h3><div class="muted" style="font-size:12px">Every sector is a bubble. Its height is its move ${RL[ST.range].toLowerCase()}, and the glowing line is NIFTY 50: above it = beating the market. <span class="up">Green</span> / <span class="down">red</span> = up / down. A bigger bubble = a bigger sector (the market value of its stocks). The light trail shows where it was 30 minutes ago.</div>
       <div class="muted" style="font-size:11px;margin-top:10px">Screener output · not investment advice</div>`;
-}
-function newsItem(h, sec) {
-  const d = new Date(h.time);
-  return `<div class="newsi"><div class="d"><b>${IST(h.time)}</b>${d.toLocaleDateString("en-IN", {timeZone: "Asia/Kolkata", month: "short"})}</div><div><span class="tg ${h.tag[0]}">${h.tag}</span>
-    <div style="font-weight:600;margin-top:3px"><a href="${esc(h.link)}" target="_blank" rel="noopener">${esc(h.title)}</a></div><div class="muted" style="font-size:11px">${esc(h.source)}</div>
-    ${sec && h.since != null ? `<span class="chipx">${esc(sec)} since <b class="${cls(h.since)}">${pc(h.since)}</b></span>` : ""}</div></div>`;
 }
 // bottom: a line with headline pins
 function lineChart(el, title, sub, ch, labels) {
@@ -559,19 +615,11 @@ function stock(fresh) {
   lineChart("bottom", `${esc(d.sym)} vs NIFTY 50`, `— ${esc(d.sym)} — NIFTY 50 · both start at 100 · pins = news (N), results (R), policy (P)`, d.chart);
 }
 
-// ---------- live: the prices on screen every 3 seconds, the whole view every 30 ----------
-function onScreen() {
-  if (!DATA) return [];
-  if (ST.view === "sector") return DATA.groups.flatMap(g => g.stocks.slice(0, 14).map(s => s.sym));
-  if (ST.view === "stock") return [DATA.sym, ...DATA.peers.map(p => p.sym)];
-  return [];
-}
-async function tick() {
-  if (!DATA || document.hidden) return;
-  try {
-    const syms = onScreen();
-    const t = await (await fetch("/api/tick?syms=" + encodeURIComponent(syms.join(",")))).json();
-    $("livep").innerHTML = t.market === "open" ? `<span class="dot"></span>Live · NSE indices · ${new Date(t.time).toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata"})}` : `<span class="dot" style="background:#9aa3b2;animation:none"></span>Market ${esc(t.market)}`;
+// ---------- live quotes; charts and historical structure refresh separately ----------
+let latestSectorTick;
+function applySectorTick(t) {
+  $("livep").textContent = marketFeedLabel(t.freshness);
+  if (!DATA || (document.hidden && !quoteMonitorDate)) return;
     if (ST.view === "horizon" && ST.range === "today" && AT == null && !PLAY) {
       DATA.sectors.forEach(s => { const x = t.sectors[s.name]; if (x && x.v != null) s.v = x.v; });
       if (t.nifty.v != null) DATA.nifty.v = t.nifty.v;
@@ -587,9 +635,15 @@ async function tick() {
       Object.entries(t.stocks).forEach(([s, q2]) => [`pp:${s}`, `pl:${s}`].forEach(k => { const el = document.querySelector(`[data-k="${CSS.escape(k)}"]`); if (el && q2.pct != null) { el.textContent = pc(q2.pct); el.dataset.v = q2.pct; el.className = cls(q2.pct); } }));
     }
     flash();
-  } catch (e) {}
+    recordQuoteDisplay("sector",t.freshness,!document.hidden);
 }
-setInterval(tick, 1000);      // prices come from the live feed on the server: poll every second
+const sectorStream = new EventSource("/api/sector/events" + (quoteMonitorDate ? "?verifyQuotes=" + encodeURIComponent(quoteMonitorDate) : ""));
+sectorStream.onmessage = event => {
+  latestSectorTick = JSON.parse(event.data);
+  applySectorTick(latestSectorTick);
+};
+sectorStream.onerror = () => { $("livep").textContent = "Sector Map feed disconnected · reconnecting"; };
+window.addEventListener("pagehide", () => sectorStream.close());
 setInterval(() => { if (!PLAY && AT == null && $("modal").style.display !== "flex") load(false); }, 30000);
 new ResizeObserver(() => { if (DATA && ST.view === "horizon") drawHorizon(); }).observe($("view"));
 route();

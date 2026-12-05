@@ -1,0 +1,69 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Long-Term Research</title></head><body>
+<link rel="stylesheet" href="/research-module.css">
+<main class="research-module">
+  <h1>Long-Term Research</h1>
+  <p>Review a company's earnings, valuation, financial health and risks using the existing Market Lab research.</p>
+  <form id="long-form" class="fields">
+    <label>NSE stock symbol <input id="long-symbol" placeholder="e.g. INFY" required maxlength="24" pattern="[A-Za-z0-9_&amp;\-]+"></label>
+    <button type="submit">Research stock</button>
+  </form>
+  <p id="long-status" role="status"></p>
+  <section class="panel" id="long-results" hidden>
+    <h2 id="long-company"></h2>
+    <p id="long-what"></p>
+    <dl id="long-metrics" class="metrics"></dl>
+    <h3>Earnings and valuation</h3><ul id="long-summary"></ul>
+    <div id="long-swot" class="layout"></div>
+    <p id="long-sources"></p>
+  </section>
+</main>
+<script>
+const el = id => document.getElementById(id);
+function make(tag, value) {
+  const item = document.createElement(tag);
+  item.textContent = value;
+  return item;
+}
+const number = (value, suffix = "") => Number.isFinite(value) ? value.toLocaleString("en-IN") + suffix : "—";
+el("long-form").addEventListener("submit",async event => {
+  event.preventDefault();
+  const symbol = el("long-symbol").value.trim().toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9_&-]{0,23}$/.test(symbol)) return;
+  const button = el("long-form").querySelector("button");
+  button.disabled = true;
+  el("long-results").hidden = true;
+  el("long-status").textContent = "Loading research for " + symbol + "…";
+  try {
+    const response = await fetch("/api/research?sym=" + encodeURIComponent(symbol));
+    const data = await response.json();
+    if (!response.ok || data.error) throw new Error(data.error || "Research unavailable.");
+    if (!data.name && !data.results?.length) throw new Error("No company filings found for " + symbol + ".");
+    el("long-company").textContent = (data.name || data.sym) + (data.sector ? " · " + data.sector : "");
+    el("long-what").textContent = typeof data.what === "string" ? data.what : "";
+    el("long-metrics").replaceChildren(...[
+      ["P/E",number(data.pe,"×")],["Peer P/E",number(data.sector_pe,"×")],
+      ["TTM profit (₹ cr)",number(data.ttm?.profit)],["TTM profit growth",number(data.ttm?.g_pat,"%")],
+      ["Debt/equity",number(data.balance?.de,"×")],["Interest cover",number(data.balance?.icr,"×")]
+    ].map(([label,value]) => {
+      const box = make("div","");
+      box.append(make("dt",label),make("dd",value));
+      return box;
+    }));
+    el("long-summary").replaceChildren(...(data.summary || []).map(value => make("li",value)));
+    el("long-swot").replaceChildren(...Object.entries(data.swot || {}).map(([label,values]) => {
+      const box = make("div","");
+      const list = make("ul","");
+      list.append(...values.map(value => make("li",value)));
+      box.append(make("h3",label),list);
+      return box;
+    }));
+    el("long-sources").textContent = (data.sources || []).join(" · ");
+    el("long-results").hidden = false;
+    el("long-status").textContent = "";
+  } catch (error) {
+    el("long-status").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+</script></body></html>

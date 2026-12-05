@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIFTY Options Backtest</title>
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+:root{color-scheme:light}
+html,body{margin:0;background:#edf0f3;color:#141a26;font:13px Inter,system-ui,sans-serif}
+*{box-sizing:border-box}
+main{padding:16px 22px 26px}
+h1{margin:0;font:700 30px "Barlow Condensed",sans-serif}
+h1 span{color:#17603a}
+h2{margin:0;font:700 21px "Barlow Condensed",sans-serif}
+p{margin:5px 0;color:#525e73;line-height:1.5}
+.section{margin-top:12px;padding:14px;background:#fff;border:1px solid #d9dee6;border-radius:10px}
+.header{display:flex;justify-content:space-between;align-items:baseline;gap:8px 16px;flex-wrap:wrap}
+.scroll{overflow:auto}
+.ledger{max-height:480px}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{padding:9px 8px;text-align:right;border-bottom:1px solid #edf0f3}
+th{position:sticky;top:0;background:#fff;color:#525e73;font-size:11px}
+th:first-child,td:first-child{text-align:left}
+td{font-variant-numeric:tabular-nums}
+.positive{color:#17603a}.negative{color:#a52a42}
+label{font-weight:600}
+select,button{font:inherit;color:inherit;background:#fff;border:1px solid #aeb8c7;border-radius:6px;padding:6px 9px;margin:4px 0}
+button{cursor:pointer}button:focus-visible,select:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.equity-chart{height:310px;margin-top:10px}.legend{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:8px;color:#525e73;font-variant-numeric:tabular-nums}.legend span{white-space:nowrap}.legend i{display:inline-block;width:12px;height:3px;margin:0 5px 3px 0;background:var(--series-color)}
+#comparison-rows .baseline th,#comparison-rows .baseline td,#windows-rows .baseline td{background:#edf3f8;border-top:2px solid #d9dee6}
+#comparison-rows th:first-child{text-align:left}
+.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+details{margin-top:12px;color:#525e73}summary{cursor:pointer;font-weight:600}
+table details{margin:0}table details p{white-space:normal;max-width:240px}
+</style>
+</head>
+<body>
+<main aria-labelledby="options-title">
+  <div class="header">
+    <h1 id="options-title">NIFTY <span>Options Backtest</span></h1>
+    <p id="coverage" role="status">Loading the saved backtest…</p>
+  </div>
+  <div id="report" hidden>
+    <p id="assumptions"></p>
+    <section class="section" id="pcr-holdout" aria-labelledby="holdout-title" hidden>
+      <div class="header">
+        <h2 id="holdout-title">Put/call ratio · Held-out period</h2>
+        <p id="holdout-dates"></p>
+      </div>
+      <div class="scroll"><table aria-label="Held-out PCR results">
+        <thead><tr><th scope="col">Sizing</th><th scope="col">Net P&amp;L</th><th scope="col">Max drawdown</th><th scope="col">Blocked entries</th><th scope="col">Closed trades</th></tr></thead>
+        <tbody id="holdout-rows"></tbody>
+      </table></div>
+      <p>Earlier test window with the strategy settings held fixed. Blocked entries count attempts, including retries while a signal stays active.</p>
+    </section>
+    <section class="section" id="pcr-windows" aria-labelledby="windows-title" hidden>
+      <h2 id="windows-title">Put/call ratio · Calendar windows</h2>
+      <p>Independent replays within the main comparison period. Each starts flat with the same balance and closes positions by its final session. Blocked entries include retries.</p>
+      <div class="scroll"><table aria-label="PCR calendar window results">
+        <thead><tr><th scope="col">Window</th><th scope="col">Sizing</th><th scope="col">Net P&amp;L</th><th scope="col">Max drawdown</th><th scope="col">Blocked entries</th><th scope="col">Closed trades</th></tr></thead>
+        <tbody id="windows-rows"></tbody>
+      </table></div>
+    </section>
+    <section class="section" id="comparison" aria-labelledby="comparison-title" hidden>
+      <h2 id="comparison-title">Risk per trade vs. one lot</h2>
+      <p id="budget-assumptions"></p>
+      <div class="scroll"><table aria-label="Sizing comparison">
+        <thead><tr><th scope="col">Strategy</th><th scope="col">Sizing</th><th scope="col">Net P&amp;L</th><th scope="col">P&amp;L vs. one lot</th><th scope="col">Max drawdown</th><th scope="col">Closed trades</th><th scope="col">Blocked attempts</th></tr></thead>
+        <tbody id="comparison-rows"></tbody>
+      </table></div>
+      <div class="controls">
+        <label for="sizing">Equity and ledger sizing</label>
+        <select id="sizing"><option value="strategies">One lot</option></select>
+      </div>
+    </section>
+    <div class="section scroll">
+      <table aria-label="Strategy performance">
+        <thead><tr><th scope="col">Strategy</th><th scope="col">Closed trades</th><th scope="col">Net win rate</th><th scope="col">Gross P&amp;L</th><th scope="col">Costs</th><th scope="col">Net P&amp;L</th><th scope="col">Max drawdown</th></tr></thead>
+        <tbody id="performance"></tbody>
+      </table>
+    </div>
+    <section class="section" id="equity-section" aria-labelledby="equity-title" hidden>
+      <div class="header">
+        <h2 id="equity-title">Daily account equity</h2>
+        <p id="equity-baseline"></p>
+      </div>
+      <div id="equity-legend" class="legend"></div>
+      <div id="equity-chart" class="equity-chart" aria-label="Daily closing equity for the four strategies"></div>
+      <p id="drawdown-detail" role="status"></p>
+    </section>
+    <section class="section" aria-labelledby="ledger-title">
+      <div class="header">
+        <h2 id="ledger-title">Trade ledger</h2>
+        <div class="controls">
+          <label for="strategy">Strategy</label>
+          <select id="strategy"></select>
+          <button type="button" id="export">Download trade CSV</button>
+        </div>
+      </div>
+      <p id="fills" role="status"></p>
+      <div class="scroll ledger">
+        <table aria-label="NIFTY option trades">
+          <thead><tr><th scope="col">Contract</th><th scope="col">Expiry</th><th scope="col">Entry date</th><th scope="col">Exit date</th><th scope="col">Lot size</th><th scope="col">Lots</th><th scope="col">Qty</th><th scope="col">Loss at risk</th><th scope="col">Entry fill</th><th scope="col">Exit fill</th><th scope="col">Gross P&amp;L</th><th scope="col">Costs</th><th scope="col">Net P&amp;L</th><th scope="col">Exit reason</th></tr></thead>
+          <tbody id="trades"></tbody>
+        </table>
+      </div>
+      <p id="empty" hidden>No closed trades for this strategy.</p>
+    </section>
+    <details>
+      <summary>Contract selection and execution</summary>
+      <p>Bullish signals buy calls and bearish signals buy puts. At the next session’s open, the model uses the closest strike to the prior NIFTY close in the nearest expiry after the entry date, from contracts with at least 100 traded lots in the prior report. Positions are held until the direction changes, the contract expires, or the test ends.</p>
+      <p>Simulated fills use reported option opening prints with slippage. If an expiry opening print is unavailable, the model uses cash settlement. Costs include flat brokerage, NSE and IPFT fees, SEBI fees, GST, buy-side stamp duty and sell-side or exercise STT. Each cost cell expands to show the breakdown.</p>
+      <p>Daily equity marks open positions at their reported traded close and carries the last traded price when no new trade is reported. Drawdown measures the largest percentage decline from a running equity peak, including the starting balance. The reference balance sets the percentage scale.</p>
+      <p>Each strategy is simulated independently. TRIN uses the locally cached NSE stock universe. Gross P&amp;L uses the reported prices, and net P&amp;L deducts all modeled costs and slippage. Opening prints are daily report data and may occur after the market opens.</p>
+    </details>
+  </div>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const money = new Intl.NumberFormat("en-IN", {style:"currency",currency:"INR"});
+const number = new Intl.NumberFormat("en-IN");
+const feeNames = {brokerage:"Brokerage",exchange:"NSE",ipft:"IPFT",sebi:"SEBI",gst:"GST",stamp:"Stamp duty",stt:"STT"};
+const appendCell = (row, value, className) => {
+  const cell = row.insertCell();
+  cell.textContent = value;
+  if (className) cell.className = className;
+  return cell;
+};
+const pnlClass = value => value > 0 ? "positive" : value < 0 ? "negative" : "";
+
+function renderEquity(data, results) {
+  if (!data.initial_equity || !window.LightweightCharts) return;
+  const container = byId("equity-chart");
+  const legend = byId("equity-legend");
+  byId("equity-section").hidden = false;
+  byId("equity-baseline").textContent = `Each strategy starts at ${money.format(data.initial_equity)}`;
+  const chart = LightweightCharts.createChart(container, {
+    autoSize: true,
+    layout: {background: {color:"#ffffff"}, textColor:"#525e73"},
+    grid: {vertLines:{color:"#edf0f3"}, horzLines:{color:"#edf0f3"}},
+    rightPriceScale: {borderColor:"#d9dee6"},
+    timeScale: {borderColor:"#d9dee6"},
+    localization: {priceFormatter: value => money.format(value)},
+  });
+  const colors = {vix:"#1665ad", turtle:"#b43955", trin:"#147d62", pcr:"#8054bd"};
+  const lines = [];
+  for (const [key, result] of Object.entries(results)) {
+    const color = colors[key];
+    const series = chart.addLineSeries({color, lineWidth:2, priceLineVisible:false, lastValueVisible:false});
+    series.setData(result.equity.map(([time, value]) => ({time, value})));
+    const item = document.createElement("span");
+    const swatch = document.createElement("i");
+    const label = document.createElement("span");
+    swatch.style.setProperty("--series-color", color);
+    item.append(swatch, label);
+    legend.append(item);
+    lines.push({series, label, name:result.label, last:result.equity.at(-1)[1]});
+  }
+  const refreshLegend = values => {
+    for (const {series, label, name, last} of lines) {
+      label.textContent = `${name} · ${money.format(values?.get(series)?.value ?? last)}`;
+    }
+  };
+  refreshLegend();
+  chart.subscribeCrosshairMove(event => refreshLegend(event.time ? event.seriesData : null));
+  chart.timeScale().fitContent();
+  return () => {
+    chart.remove();
+    legend.replaceChildren();
+  };
+}
+
+function showComparison(data, cases) {
+  const budget = cases[0].budget;
+  byId("budget-assumptions").textContent = budget.cash_buffer_pct + "% cash reserve · " +
+    budget.max_position_pct + "% position cap. Risk includes the full premium and fee reserve. " +
+    "Blocked attempts can include daily retries while a signal stays active.";
+  const table = byId("comparison-rows");
+  for (const [key, baseline] of Object.entries(data.strategies)) {
+    const rows = [{label:"One lot", result:baseline}, ...cases.map(({budget, strategies}) => ({
+      label:budget.risk_pct + "% risk", result:strategies[key]
+    }))];
+    for (const [index, {label, result}] of rows.entries()) {
+      const row = table.insertRow();
+      if (index === 0) {
+        row.className = "baseline";
+        const strategy = document.createElement("th");
+        strategy.scope = "row";
+        strategy.textContent = baseline.label;
+        row.append(strategy);
+      } else {
+        appendCell(row, "");
+      }
+      appendCell(row, label);
+      appendCell(row, money.format(result.net), pnlClass(result.net));
+      const difference = result.net - baseline.net;
+      appendCell(row, index ? money.format(difference) : "—", pnlClass(difference));
+      appendCell(row, result.max_drawdown.percent.toFixed(2) + "%");
+      appendCell(row, result.trades.length);
+      appendCell(row, Object.values(result.risk_blocks || {}).reduce((total, value) => total + value, 0));
+    }
+  }
+  byId("comparison").hidden = false;
+}
+
+function pcrWindowLabel(window) {
+  return window.start + " to " + window.end + " · " + window.sessions + " NSE sessions";
+}
+
+function appendPcrWindow(table, window, showDates) {
+  const rows = [{label:"One lot", result:window.strategies.pcr}, ...window.risk_cases.map(({budget, strategies}) => ({
+    label:budget.risk_pct + "% risk", result:strategies.pcr
+  }))];
+  for (const [index, {label, result}] of rows.entries()) {
+    const row = table.insertRow();
+    if (showDates) {
+      appendCell(row, index === 0 ? pcrWindowLabel(window) : "");
+      if (index === 0) row.className = "baseline";
+    }
+    appendCell(row, label);
+    appendCell(row, money.format(result.net), pnlClass(result.net));
+    appendCell(row, result.max_drawdown.percent.toFixed(2) + "%");
+    appendCell(row, Object.values(result.risk_blocks).reduce((total, value) => total + value, 0));
+    appendCell(row, result.trades.length);
+  }
+}
+
+async function showBacktest() {
+  const response = await fetch("/api/lab/options", {cache:"no-store"});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Could not load the backtest.");
+  byId("coverage").textContent = `${data.start} to ${data.end} · ${number.format(data.sessions)} NSE sessions`;
+  byId("assumptions").textContent = `${data.lots} lot(s) per trade · ${money.format(data.brokerage)} brokerage per order · ${data.slippage} premium points of slippage per order`;
+  const select = byId("strategy");
+  const sizing = byId("sizing");
+  const cases = data.risk_cases ?? (data.budgeted
+    ? [{budget:data.risk_budget, strategies:data.budgeted}]
+    : []);
+  const scenarios = new Map([["strategies", {strategies:data.strategies}]]);
+  for (const [index, scenario] of cases.entries()) {
+    const option = document.createElement("option");
+    option.value = "risk-" + index;
+    option.textContent = scenario.budget.risk_pct + "% risk";
+    sizing.append(option);
+    scenarios.set(option.value, scenario);
+  }
+  const results = () => scenarios.get(sizing.value).strategies;
+  let removeChart;
+  if (cases.length) showComparison(data, cases);
+  if (data.pcr_holdout) {
+    appendPcrWindow(byId("holdout-rows"), data.pcr_holdout, false);
+    byId("holdout-dates").textContent = pcrWindowLabel(data.pcr_holdout);
+    byId("pcr-holdout").hidden = false;
+  }
+  if (data.pcr_windows?.length) {
+    for (const window of data.pcr_windows) appendPcrWindow(byId("windows-rows"), window, true);
+    byId("pcr-windows").hidden = false;
+  }
+  for (const [key, result] of Object.entries(data.strategies)) {
+    const option = document.createElement("option");
+    option.value = key;
+    option.textContent = result.label;
+    select.append(option);
+  }
+  function renderPerformance() {
+    byId("performance").replaceChildren();
+    for (const result of Object.values(results())) {
+      const row = byId("performance").insertRow();
+      appendCell(row, result.label);
+      appendCell(row, number.format(result.trades.length));
+      appendCell(row, result.trades.length ? `${(100 * result.wins / result.trades.length).toFixed(1)}%` : "—");
+      appendCell(row, money.format(result.gross));
+      appendCell(row, money.format(result.cost));
+      appendCell(row, money.format(result.net), pnlClass(result.net));
+      const drawdown = result.max_drawdown;
+      appendCell(row, drawdown ? `${drawdown.percent.toFixed(2)}%` : "—", drawdown?.percent ? "negative" : "");
+    }
+  }
+  function renderLedger() {
+    const result = results()[select.value];
+    const tbody = byId("trades");
+    tbody.replaceChildren();
+    const drawdown = result.max_drawdown;
+    if (drawdown) {
+      byId("drawdown-detail").textContent = drawdown.trough
+        ? `${result.label} maximum drawdown · ${drawdown.percent.toFixed(2)}% (${money.format(drawdown.amount)}) · ${drawdown.peak} to ${drawdown.trough}`
+        : `${result.label} maximum drawdown · 0.00%`;
+    }
+    byId("fills").textContent = `${result.skipped_entries} skipped entries · ${result.delayed_exits} delayed exit attempts`;
+    const blocks = Object.entries(result.risk_blocks || {})
+      .map(([reason, count]) => count + " blocked by " + reason.toLowerCase());
+    if (blocks.length) byId("fills").textContent += " · " + blocks.join(" · ");
+    byId("empty").hidden = result.trades.length > 0;
+    byId("export").disabled = !result.trades.length;
+    for (const trade of result.trades) {
+      const row = tbody.insertRow();
+      for (const value of [trade.contract, trade.expiry, trade.entry, trade.exit, number.format(trade.lot_size),
+        number.format(trade.lots ?? trade.quantity / trade.lot_size), number.format(trade.quantity),
+        trade.premium_at_risk == null ? "—" : money.format(trade.premium_at_risk), money.format(trade.entry_fill), money.format(trade.exit_fill),
+        money.format(trade.gross)]) appendCell(row, value);
+      const cell = row.insertCell();
+      const detail = document.createElement("details");
+      const summary = document.createElement("summary");
+      const breakdown = document.createElement("p");
+      summary.textContent = money.format(trade.cost);
+      breakdown.textContent = [...Object.entries(trade.fees).map(([key, value]) =>
+        `${feeNames[key]} ${money.format(value)}`), `Slippage ${money.format(trade.slippage)}`].join(" · ");
+      detail.append(summary, breakdown);
+      cell.append(detail);
+      appendCell(row, money.format(trade.net), pnlClass(trade.net));
+      appendCell(row, trade.reason);
+    }
+  }
+  select.addEventListener("change", renderLedger);
+  byId("export").addEventListener("click", () => {
+    const tradeRows = results()[select.value].trades.map(({fees, ...trade}) => ({...trade, ...fees}));
+    const columns = Object.keys(tradeRows[0]);
+    const escape = value => '"' + String(value).replaceAll('"', '""') + '"';
+    const csv = [columns, ...tradeRows.map(trade => columns.map(key => trade[key]))]
+      .map(values => values.map(escape).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `nifty-options-${select.value}.csv`;
+    const budget = scenarios.get(sizing.value).budget;
+    if (budget) link.download = "nifty-options-" + select.value + "-risk-" + budget.risk_pct + ".csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  function renderSizing() {
+    removeChart?.();
+    renderPerformance();
+    renderLedger();
+    removeChart = renderEquity(data, results());
+  }
+  sizing.addEventListener("change", renderSizing);
+  byId("report").hidden = false;
+  renderSizing();
+}
+showBacktest().catch(error => {
+  byId("coverage").textContent = error.message;
+});
+</script>
+</body>
+</html>

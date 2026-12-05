@@ -1,0 +1,59 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>News &amp; Events</title></head><body>
+<link rel="stylesheet" href="/research-module.css">
+<main class="research-module">
+  <h1>News &amp; Events</h1>
+  <p>Upcoming policy decisions, economic releases and board meetings alongside the latest market headlines.</p>
+  <p id="events-status" role="status">Loading calendar…</p>
+  <div class="layout">
+    <section class="panel"><h2>Upcoming events</h2><div id="events-upcoming"></div></section>
+    <section class="panel"><h2>News &amp; policy radar</h2><div id="events-headlines"></div></section>
+  </div>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const localDate = new Intl.DateTimeFormat("en-IN", {timeZone:"Asia/Kolkata",dateStyle:"medium"});
+const localTime = new Intl.DateTimeFormat("en-IN", {timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"});
+function node(tag, value, className) {
+  const item = document.createElement(tag);
+  item.textContent = value;
+  if (className) item.className = className;
+  return item;
+}
+function article(row, upcoming) {
+  const card = node("article", "", "entry");
+  const meta = node("div", "", "meta");
+  const stamp = row.time ? localTime.format(new Date(row.time)) + " IST"
+    : localDate.format(new Date(row.date + "T00:00:00+05:30")) + " · Time unannounced";
+  meta.append(node("span", row.tag, "tag"), node("time", stamp));
+  const heading = node("h3", "");
+  if (/^https:\/\//i.test(row.link || "")) {
+    const link = node("a", row.title);
+    link.href = row.link;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    heading.append(link);
+  } else heading.textContent = row.title;
+  card.append(meta, heading, node("small", row.source), node("p", row.impact));
+  if (!upcoming && row.sector && Number.isFinite(row.since)) {
+    const move = new Intl.NumberFormat("en-IN",{style:"percent",maximumFractionDigits:2,signDisplay:"always"}).format(row.since / 100);
+    card.append(node("small", row.sector + " since publication · " + move));
+  }
+  return card;
+}
+async function loadEvents() {
+  try {
+    const response = await fetch("/api/market/events",{cache:"no-store"});
+    if (!response.ok) throw new Error("Event data temporarily unavailable.");
+    const data = await response.json();
+    for (const [id, rows, upcoming] of [["events-upcoming",data.events,true],["events-headlines",data.headlines,false]]) {
+      el(id).replaceChildren(...(rows.length ? rows.map(row => article(row,upcoming))
+        : [node("p", upcoming ? "No upcoming entries in the available calendars." : "No recent headlines available.")]));
+    }
+    el("events-status").textContent = data.notes.join(" ");
+  } catch (error) {
+    el("events-status").textContent = error.message;
+  }
+}
+loadEvents();
+setInterval(loadEvents, 300000);
+</script></body></html>

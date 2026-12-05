@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Option Chain</title>
+<style>
+:root{color-scheme:light}
+html,body{margin:0;background:#edf0f3;color:#141a26;font:13px Inter,system-ui,sans-serif}
+*{box-sizing:border-box}
+main{padding:16px 22px 26px}
+h1{margin:0;font:700 30px "Barlow Condensed",sans-serif}
+h1 span{color:#155456}
+p{margin:5px 0;color:#525e73;line-height:1.5}
+.top,.toolbar{display:flex;align-items:center;justify-content:space-between;gap:9px 18px;flex-wrap:wrap}
+.toolbar{justify-content:flex-start;margin-bottom:10px}
+.card{background:#fff;border:1px solid #d9dee6;border-radius:10px;margin-top:12px;padding:14px}
+.stats{display:grid;grid-template-columns:repeat(5,minmax(110px,1fr));gap:12px;margin:0}
+.stats div{padding:0 12px;border-left:2px solid #e0e8ed}
+.stats dt{color:#525e73;font-size:12px}
+.stats dd{font-weight:700;font-size:19px;margin:3px 0 0;font-variant-numeric:tabular-nums}
+select,input,button{font:inherit;color:inherit;padding:5px 8px;background:#fff;border:1px solid #adbaca;border-radius:6px}
+button{cursor:pointer}button:disabled{cursor:default;opacity:.55}
+label{font-weight:600}
+.scroll{overflow:auto;max-height:520px}
+table{width:100%;border-collapse:separate;border-spacing:0;white-space:nowrap}
+th,td{text-align:right;padding:8px;border-bottom:1px solid #e5eaf0}
+th{position:sticky;background:#f8fafc;color:#34425a;font-size:12px;top:0}
+thead tr:nth-child(2) th{top:31px}
+thead th[colspan]{text-align:center}
+td{font-variant-numeric:tabular-nums}
+th.strike,td.strike{text-align:center;background:#f3f6fa;font-weight:700}
+tr.atm td{background:#edf5fb}
+.negative{color:#9b2740}.positive{color:#165d3f}
+#chain-history{height:150px}
+@media(max-width:680px){main{padding:12px}.stats{grid-template-columns:repeat(2,minmax(100px,1fr))}.stats dd{font-size:16px}}
+</style>
+</head>
+<body>
+<main aria-labelledby="chain-title">
+  <div class="top">
+    <h1 id="chain-title">Option Chain</h1>
+    <p id="chain-status" role="status">Loading option-chain data…</p>
+  </div>
+  <div class="card">
+    <div class="toolbar">
+      <label for="chain-index">Index</label>
+      <select id="chain-index"><option>NIFTY</option><option>SENSEX</option></select>
+      <label for="chain-expiry">Expiry</label>
+      <select id="chain-expiry" disabled></select>
+      <button type="button" id="chain-refresh">Refresh snapshot</button>
+    </div>
+    <dl class="stats">
+      <div><dt id="chain-spot-label">NIFTY spot</dt><dd id="chain-spot">—</dd></div>
+      <div><dt>Intraday OI PCR</dt><dd id="chain-pcr">—</dd></div>
+      <div><dt>Call OI</dt><dd id="chain-call">—</dd></div>
+      <div><dt>Put OI</dt><dd id="chain-put">—</dd></div>
+      <div><dt>Strikes in PCR</dt><dd id="chain-count">—</dd></div>
+    </dl>
+    <p>PCR is total put open interest divided by total call open interest across all strikes for the selected expiry.</p>
+    <p id="chain-provider"></p>
+    <div id="chain-history" aria-label="Intraday PCR across collected Upstox snapshots" hidden></div>
+  </div>
+  <section id="chain-replay" class="card" aria-labelledby="intraday-title">
+    <div class="top">
+      <div>
+        <h2 id="intraday-title">Intraday PCR replay</h2>
+        <p id="archive-status" role="status">Checking saved snapshot coverage…</p>
+        <p id="upstox-cadence"></p>
+      </div>
+      <button type="button" id="replay-start" disabled>Run intraday replay</button>
+    </div>
+    <p id="replay-status" role="status"></p>
+    <div id="replay-comparison" class="scroll" hidden>
+      <table aria-label="Intraday PCR risk comparison">
+        <thead><tr><th scope="col">Sizing</th><th scope="col">Net P&amp;L</th><th scope="col">Max drawdown</th><th scope="col">Blocked entries</th><th scope="col">Closed trades</th></tr></thead>
+        <tbody id="replay-rows"></tbody>
+      </table>
+    </div>
+  </section>
+  <div class="card">
+    <div class="toolbar">
+      <label for="chain-strike">Strike</label>
+      <input id="chain-strike" type="search" inputmode="decimal" placeholder="Filter by strike">
+      <label for="chain-range">Show</label>
+      <select id="chain-range"><option value="near">Near spot</option><option value="all">All strikes</option></select>
+    </div>
+    <div class="scroll">
+      <table aria-label="Option prices and open interest">
+        <thead>
+          <tr><th colspan="4" scope="colgroup">Calls</th><th rowspan="2" scope="col" class="strike">Strike</th><th colspan="4" scope="colgroup">Puts</th></tr>
+          <tr><th scope="col">LTP</th><th scope="col">OI</th><th scope="col">OI change</th><th scope="col">Volume</th><th scope="col">LTP</th><th scope="col">OI</th><th scope="col">OI change</th><th scope="col">Volume</th></tr>
+        </thead>
+        <tbody id="chain-rows"></tbody>
+      </table>
+    </div>
+    <p id="chain-empty">Waiting for a snapshot.</p>
+  </div>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const integer = new Intl.NumberFormat("en-IN");
+const price = new Intl.NumberFormat("en-IN",{minimumFractionDigits:2, maximumFractionDigits:2});
+const time = new Intl.DateTimeFormat("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"medium"});
+const expiryDate = new Intl.DateTimeFormat("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium"});
+const expiry = byId("chain-expiry");
+const index = byId("chain-index");
+const expiryLabel = date => expiryDate.format(new Date(date + "T00:00:00+05:30"));
+let snapshot = null;
+let requestNumber = 0;
+let chart = null;
+let line = null;
+
+function number(value, formatter = integer) {
+  return Number.isFinite(value) ? formatter.format(value) : "—";
+}
+
+function renderRows() {
+  const rows = snapshot?.rows || [];
+  const spot = snapshot?.spot;
+  const needle = byId("chain-strike").value.trim().replaceAll(",", "");
+  const restriction = byId("chain-range").value;
+  const nearest = rows.reduce((best, row, index) =>
+    Math.abs(row.strike - spot) < Math.abs(rows[best].strike - spot) ? index : best, 0);
+  const selected = needle ? rows.filter(row => String(row.strike).includes(needle))
+    : restriction === "near" && Number.isFinite(spot) ? rows.slice(Math.max(0, nearest - 10), nearest + 11) : rows;
+  const body = byId("chain-rows");
+  body.replaceChildren();
+  for (const row of selected) {
+    const tr = body.insertRow();
+    if (Number.isFinite(spot) && row.strike === rows[nearest].strike) tr.className = "atm";
+    function cell(value, formatter, name) {
+      const td = tr.insertCell();
+      td.textContent = number(value, formatter);
+      if (name) td.className = name;
+    }
+    function leg(data) {
+      cell(data?.last_price, price);
+      cell(data?.open_interest);
+      cell(data?.oi_change, integer, data?.oi_change > 0 ? "positive" : data?.oi_change < 0 ? "negative" : "");
+      cell(data?.volume);
+    }
+    leg(row.call);
+    cell(row.strike, integer, "strike");
+    leg(row.put);
+  }
+  byId("chain-empty").hidden = selected.length > 0;
+  byId("chain-empty").textContent = rows.length ? "No strikes match this filter." : "No Upstox strike data available.";
+}
+
+function renderHistory(history) {
+  const target = byId("chain-history");
+  const points = history.filter(point => Number.isFinite(point.pcr));
+  target.hidden = points.length < 2 || !window.LightweightCharts;
+  if (target.hidden) return;
+  if (!chart) {
+    chart = LightweightCharts.createChart(target, {
+      autoSize:true,
+      layout:{background:{color:"#ffffff"},textColor:"#47556c"},
+      timeScale:{timeVisible:true,secondsVisible:false},
+      localization:{timeFormatter: seconds => new Date(seconds * 1000).toLocaleTimeString("en-IN",
+        {timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit"})}
+    });
+    chart.applyOptions({timeScale:{tickMarkFormatter: seconds => new Date(seconds * 1000).toLocaleTimeString("en-IN",
+      {timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",hour12:false})}});
+    line = chart.addLineSeries({color:"#157479",lineWidth:2,priceLineVisible:false,priceFormat:{type:"price",precision:4,minMove:.0001}});
+  }
+  line.setData(points.map(point => ({time:Date.parse(point.as_of) / 1000,value:point.pcr})));
+  chart.timeScale().fitContent();
+}
+
+function render(data) {
+  snapshot = data;
+  const status = {current:"Market open", market_closed:"Market closed", stale:"Stale data", unavailable:"Data unavailable"};
+  const providerStatus = {token_required:"Upstox read-only token required", market_closed:"Upstox stream waits for market hours",
+    connecting:"Connecting to Upstox", reconnecting:"Upstox reconnecting", token_rejected:"Upstox rejected the token",
+    access_blocked:"Upstox gateway blocked access",
+    streaming:"Upstox streams the nearest expiry"};
+  byId("chain-status").textContent = (status[data.status] || "Upstox snapshot") +
+    (data.as_of ? " · As of " + time.format(new Date(data.as_of)) + " IST" : "") +
+    (data.retrieved_at ? " · Retrieved " + time.format(new Date(data.retrieved_at)) + " IST" : "") +
+    (data.error ? " · " + data.error : "");
+  byId("chain-provider").textContent = [data.source, providerStatus[data.upstox_status]].filter(Boolean).join(" · ");
+  const options = data.expiries;
+  if (Array.from(expiry.options).map(option => option.value).join() !== options.join()) {
+    expiry.replaceChildren(...options.map(value => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = expiryLabel(value);
+      return option;
+    }));
+  }
+  if (data.expiry) expiry.value = data.expiry;
+  expiry.disabled = !options.length;
+  byId("chain-spot").textContent = number(data.spot, price);
+  byId("chain-pcr").textContent = Number.isFinite(data.pcr) ? data.pcr.toFixed(4) : "—";
+  byId("chain-call").textContent = number(data.call_oi);
+  byId("chain-put").textContent = number(data.put_oi);
+  byId("chain-count").textContent = number(data.rows?.length);
+  renderRows();
+  renderHistory(data.pcr_history);
+}
+
+async function refresh(selected = expiry.value) {
+  const id = ++requestNumber;
+  const button = byId("chain-refresh");
+  button.disabled = true;
+  try {
+    const query = new URLSearchParams({symbol:index.value});
+    if (selected) query.set("expiry", selected);
+    let response = await fetch("/api/options/chain?" + query,{cache:"no-store"});
+    if (response.status === 400 && selected) {
+      query.delete("expiry");
+      response = await fetch("/api/options/chain?" + query,{cache:"no-store"});
+    }
+    const data = await response.json();
+    if (id !== requestNumber) return;
+    if (!response.ok) throw new Error(data.error || "Chain request failed.");
+    render(data);
+  } catch {
+    if (id === requestNumber) byId("chain-status").textContent = "Unable to refresh the Upstox snapshot. Any displayed values are from the previous refresh.";
+  } finally {
+    if (id === requestNumber) button.disabled = false;
+  }
+}
+async function refreshReplay() {
+  try {
+    const response = await fetch("/api/options/intraday-pcr",{cache:"no-store"});
+    if (!response.ok) throw new Error("Could not read intraday replay status.");
+    const {archive, replay, job} = await response.json();
+    byId("archive-status").textContent = integer.format(archive.snapshots) + " saved snapshots · " +
+      integer.format(archive.live_snapshots) + " recorded during market hours" +
+      (snapshot?.archive_error ? " · " + snapshot.archive_error : "");
+    const cadence = archive.upstox_cadence;
+    byId("upstox-cadence").textContent = cadence
+      ? "Upstox archive · " + cadence.snapshots + " recent live snapshots · " +
+        cadence.one_second_gaps + " of " + cadence.gaps + " gaps were exactly 1 s" +
+        (cadence.longest_gap_seconds !== null ? " · Longest gap " + cadence.longest_gap_seconds + " s" : "") +
+        (Number.isFinite(cadence.latest_ingest_delay_ms) ? " · Latest feed-to-backend delay " +
+          cadence.latest_ingest_delay_ms + " ms" : "") +
+        " · Latest " + time.format(new Date(cadence.latest_as_of)) + " IST"
+      : "No recent market-hours Upstox snapshots in the archive.";
+    byId("replay-start").disabled = !archive.live_snapshots || job?.status === "running";
+    const rows = Object.entries(replay?.results || {});
+    byId("replay-comparison").hidden = !rows.length;
+    const resultRows = byId("replay-rows");
+    resultRows.replaceChildren();
+    const status = byId("replay-status");
+    if (job?.status === "running") status.textContent = "Intraday replay is running.";
+    else if (job?.status === "failed") status.textContent = "The replay job failed. " + (job.detail || "");
+    else if (rows.length) status.textContent = replay.used_sessions.length + " eligible sessions · " +
+        Object.keys(replay.skipped).length + " skipped · " + replay.used_sessions[0] + " to " + replay.used_sessions.at(-1);
+    else status.textContent = "Waiting for a complete market session and its NSE lot-size report." +
+        (replay && Object.keys(replay.skipped).length ? " " + Object.keys(replay.skipped).length + " incomplete sessions skipped." : "");
+    for (const [name, data] of rows) {
+      const tr = resultRows.insertRow();
+      for (const value of [name, "₹" + price.format(data.net), data.max_drawdown.percent.toFixed(2) + "%",
+                           integer.format(data.blocked), integer.format(data.closed_trades)]) {
+        tr.insertCell().textContent = value;
+      }
+    }
+  } catch (error) {
+    byId("archive-status").textContent = error.message;
+  }
+}
+
+byId("replay-start").addEventListener("click", async () => {
+  byId("replay-start").disabled = true;
+  try {
+    const response = await fetch("/api/chat/jobs", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({action:"replay_intraday_pcr"})
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Could not start the replay.");
+    await refreshReplay();
+  } catch (error) {
+    byId("replay-status").textContent = error.message;
+    byId("replay-start").disabled = false;
+  }
+});
+expiry.addEventListener("change", () => refresh());
+byId("chain-refresh").addEventListener("click", () => refresh());
+byId("chain-strike").addEventListener("input", renderRows);
+byId("chain-range").addEventListener("change", renderRows);
+let lastPush = 0;
+let lastPushExpiry = null;
+const lagStart = Date.parse(new URLSearchParams(location.search).get("lagStart"));
+const events = new EventSource("/api/options/chain/events");
+events.onmessage = event => {
+  if (index.value !== "NIFTY") return;
+  const data = JSON.parse(event.data);
+  lastPushExpiry = data.expiry;
+  if (expiry.value && data.expiry !== expiry.value) return;
+  lastPush = performance.now();
+  ++requestNumber;
+  byId("chain-refresh").disabled = false;
+  render(data);
+  requestAnimationFrame(() => {
+    if (snapshot !== data || document.hidden) return;
+    const received = Date.parse(data.received_at);
+    const provider = Date.parse(data.provider_at);
+    if (Number.isFinite(received)) {
+      const displayed = Date.now();
+      const displayDelay = Math.max(0, displayed - received);
+      if (received >= lagStart && received < lagStart + 60000) {
+        fetch("/api/options/chain/display-lag", {
+          method:"POST", headers:{"Content-Type":"application/json"}, keepalive:true,
+          body:JSON.stringify({expiry:data.expiry, as_of:data.as_of, received_at:data.received_at,
+            displayed_at:new Date(displayed).toISOString()})
+        }).then(response => {
+          if (!response.ok) throw new Error("Display sample rejected");
+        }).catch(() => {
+          if (snapshot === data) byId("chain-status").textContent += " · Display sample not saved";
+        });
+      }
+      const total = Number.isFinite(provider) ? " · Feed-to-display " + Math.max(0, displayed - provider) + " ms" : "";
+      byId("chain-status").textContent += " · Backend-to-display " + displayDelay + " ms" + total;
+    }
+  });
+};
+events.onerror = () => {
+  if (index.value === "NIFTY" && lastPush && expiry.value === lastPushExpiry) {
+    byId("chain-status").textContent = "Upstox push interrupted · reconnecting";
+  }
+};
+function refreshFallback() {
+  const freshPush = index.value === "NIFTY" && lastPush && expiry.value === lastPushExpiry && performance.now() - lastPush < 5500;
+  if (!freshPush && !document.hidden && !byId("chain-refresh").disabled) refresh();
+}
+index.addEventListener("change", () => {
+  snapshot = null;
+  lastPush = 0;
+  expiry.replaceChildren();
+  expiry.disabled = true;
+  byId("chain-replay").hidden = index.value !== "NIFTY";
+  byId("chain-spot-label").textContent = index.value + " spot";
+  render({expiries:[],pcr_history:[],status:"unavailable"});
+  byId("chain-status").textContent = "Loading " + index.value + " option chain…";
+  refresh("");
+});
+refresh();
+setInterval(refreshFallback, 20000);
+refreshReplay();
+setInterval(() => { if (!document.hidden && index.value === "NIFTY") refreshReplay(); }, 20000);
+</script>
+</body>
+</html>

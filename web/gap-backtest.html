@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>NIFTY opening gap backtest</title>
+<style>
+:root{color:#18292e;font:14px Inter,system-ui,sans-serif}
+section{max-width:1260px;margin:auto;padding:24px 18px}
+h1{font-size:clamp(24px,4vw,34px);letter-spacing:-.04em;margin:0}
+h2{font-size:17px;margin:0 0 10px}p{line-height:1.5;color:#50636b}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:20px 0}
+dl div,.panel{background:#fff;border:1px solid #d8e2e3;border-radius:12px;padding:14px}
+.panel+.panel{margin-top:12px}dt{color:#50636b;font-weight:600}
+dd{margin:5px 0 0;font-size:23px;font-weight:750;font-variant-numeric:tabular-nums}
+.table-wrap{overflow:auto}
+#gap-inputs,#gap-windows,#gap-bands,#gap-holdout,#gap-forward{margin:18px 0}.panel summary{cursor:pointer;font-weight:650}.panel summary+.table-wrap{margin-top:10px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:9px;text-align:left;border-bottom:1px solid #e1eaeb}
+thead th{background:#f0f5f5;white-space:nowrap}
+td[data-state="Correct"]{color:#11724e}td[data-state="Incorrect"]{color:#a22d35}
+</style></head>
+<body>
+<section aria-labelledby="gap-report-title">
+  <h1 id="gap-report-title">NIFTY opening gap backtest</h1>
+  <p id="gap-period" role="status">Loading backtest…</p>
+  <div id="gap-forward" class="panel">
+    <h2>Live opening-gap tracker</h2>
+    <p id="gap-forward-status" role="status">Loading tracker…</p>
+    <div id="gap-forward-results" hidden>
+      <div class="table-wrap"><table aria-label="Live forecast accuracy by flat band">
+        <thead><tr><th scope="col">Prediction band</th><th scope="col">Correct</th><th scope="col">Accuracy</th></tr></thead>
+        <tbody id="gap-forward-summary"></tbody>
+      </table></div>
+      <p id="gap-forward-method"></p>
+      <details><summary>Saved live predictions by session</summary>
+        <div class="table-wrap"><table aria-label="Saved pre-open predictions and actual opens">
+          <thead><tr><th scope="col">Session</th><th scope="col">GIFT move</th><th scope="col">±0.25%</th><th scope="col">±0.35%</th><th scope="col">Actual NIFTY gap</th><th scope="col">Capture</th></tr></thead>
+          <tbody id="gap-forward-rows"></tbody>
+        </table></div>
+      </details>
+    </div>
+  </div>
+  <div id="gap-holdout" class="panel">
+    <h2>GIFT NIFTY flat bands · Fresh holdout</h2>
+    <p id="gap-holdout-status" role="status">Loading holdout…</p>
+    <div id="gap-holdout-results" hidden>
+      <div class="table-wrap" id="gap-holdout-table"></div>
+      <p id="gap-holdout-method"></p>
+      <details><summary>Unscored holdout sessions</summary><ul id="gap-holdout-missing"></ul></details>
+    </div>
+  </div>
+  <div id="gap-bands" class="panel">
+    <h2>GIFT NIFTY flat bands · Five windows</h2>
+    <p id="gap-bands-status" role="status">Loading flat-band comparison…</p>
+    <div id="gap-bands-results" hidden>
+      <div class="table-wrap" id="gap-bands-fixed"></div>
+      <p id="gap-bands-method"></p>
+      <details>
+        <summary>Accuracy when the same band defines predictions and actuals</summary>
+        <div class="table-wrap" id="gap-bands-matched"></div>
+      </details>
+    </div>
+  </div>
+  <div id="gap-windows" class="panel">
+    <h2>GIFT NIFTY · Three earlier windows</h2>
+    <p id="gap-windows-period" role="status">Loading window results…</p>
+    <div id="gap-windows-results" hidden>
+      <div class="table-wrap"><table aria-label="GIFT NIFTY gap accuracy and coverage by window">
+        <thead><tr><th scope="col">Window</th><th scope="col">Coverage</th><th scope="col">Correct</th><th scope="col">Accuracy</th><th scope="col">Always-flat baseline</th></tr></thead>
+        <tbody id="gap-windows-rows"></tbody>
+      </table></div>
+      <p id="gap-windows-method"></p>
+      <details><summary>Unscored sessions</summary><ul id="gap-windows-missing"></ul></details>
+    </div>
+  </div>
+  <div id="gap-inputs" class="panel">
+    <h2>Earlier 30 sessions · Global indices and FII/DII</h2>
+    <p id="gap-inputs-period" role="status">Loading comparison…</p>
+    <div id="gap-inputs-results" hidden>
+      <div class="table-wrap"><table aria-label="Opening-gap model accuracy on the same sessions">
+        <thead><tr><th scope="col">Rule</th><th scope="col">Available</th><th scope="col">Correct on common sessions</th><th scope="col">Accuracy</th><th scope="col">Change vs. GIFT only</th></tr></thead>
+        <tbody id="gap-inputs-models"></tbody>
+      </table></div>
+      <p id="gap-inputs-method"></p>
+      <details><summary>Predictions and actual gaps by session</summary>
+        <div class="table-wrap"><table aria-label="Earlier session predictions by model">
+          <thead><tr><th scope="col">Session</th><th scope="col">Actual</th><th scope="col">GIFT only</th><th scope="col">+ Global</th><th scope="col">+ FII/DII</th><th scope="col">+ Both</th><th scope="col">Inputs</th></tr></thead>
+          <tbody id="gap-inputs-rows"></tbody>
+        </table></div>
+      </details>
+    </div>
+  </div>
+  <div id="gap-report" hidden>
+    <dl>
+      <div><dt>Accuracy on scored sessions</dt><dd id="gap-accuracy"></dd></div>
+      <div><dt>Correct predictions</dt><dd id="gap-correct"></dd></div>
+      <div><dt>Sessions scored</dt><dd id="gap-coverage"></dd></div>
+      <div><dt>Always-flat baseline</dt><dd id="gap-flat"></dd></div>
+    </dl>
+    <div class="panel">
+      <h2>Prediction breakdown</h2>
+      <div class="table-wrap"><table aria-label="Prediction counts by actual outcome">
+        <thead><tr><th scope="col">Predicted</th><th scope="col">Actual gap up</th><th scope="col">Actual gap down</th><th scope="col">Actual flat</th></tr></thead>
+        <tbody id="gap-confusion"></tbody>
+      </table></div>
+    </div>
+    <div class="panel">
+      <h2>Predicted vs. actual by session</h2>
+      <p id="gap-method"></p>
+      <div class="table-wrap"><table aria-label="Daily predicted and actual NIFTY opening gaps">
+        <thead><tr><th scope="col">Session</th><th scope="col">Predicted gap</th><th scope="col">Actual gap</th><th scope="col">Prior NIFTY close</th><th scope="col">NIFTY open</th><th scope="col">Result</th></tr></thead>
+        <tbody id="gap-rows"></tbody>
+      </table></div>
+    </div>
+  </div>
+</section>
+<script>
+const gapId = key => document.getElementById("gap-" + key);
+const gapPrice = new Intl.NumberFormat("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2});
+const gapRate = value => value == null ? "—" : (100 * value).toFixed(1) + "%";
+const gapValue = value => value == null ? "—" : gapPrice.format(value);
+function gapOutcome(label, move) {
+  return label ? label + " · " + (move > 0 ? "+" : "") + move.toFixed(2) + "%" : "Unavailable";
+}
+function gapRow(values) {
+  const row = document.createElement("tr");
+  for (const value of values) row.insertCell().textContent = value;
+  return row;
+}
+async function loadGapReport() {
+  try {
+    const response = await fetch("/api/market/gap-backtest", {cache:"no-store"});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    gapId("period").textContent = data.start + " to " + data.end + " · " + data.sessions + " sessions · Upstox";
+    gapId("accuracy").textContent = gapRate(data.accuracy);
+    gapId("correct").textContent = data.correct + " / " + data.scored;
+    gapId("coverage").textContent = data.scored + " / " + data.sessions;
+    gapId("flat").textContent = gapRate(data.flat_baseline_accuracy);
+    gapId("method").textContent = "Predictions use completed GIFT NIFTY candles available by "
+      + data.decision_time + " IST with a two-minute feed delay allowance, measured from the prior 15:30 IST close. "
+      + "Actual gaps use the NIFTY open versus its prior close. Both use a ±" + data.threshold_pct.toFixed(2)
+      + "% flat band. Sessions with missing inputs stay visible and are excluded from accuracy.";
+    const labels = ["Gap up", "Gap down", "Flat"];
+    gapId("confusion").replaceChildren(...labels.map(predicted =>
+      gapRow([predicted, ...labels.map(actual => data.confusion[predicted][actual])])));
+    gapId("rows").replaceChildren(...data.rows.slice().reverse().map(item => {
+      const result = item.correct == null ? "Unscored · " + item.missing.join(", ")
+        : item.correct ? "Correct" : "Incorrect";
+      const row = gapRow([item.date, gapOutcome(item.predicted, item.predicted_pct),
+        gapOutcome(item.actual, item.actual_pct), gapValue(item.previous_close), gapValue(item.nifty_open), result]);
+      row.lastElementChild.dataset.state = result;
+      return row;
+    }));
+    gapId("report").hidden = false;
+  } catch (error) {
+    gapId("period").textContent = error.message || "Unable to load the backtest.";
+  }
+}
+async function loadGapInputs() {
+  try {
+    const response = await fetch("/api/market/gap-backtest?scope=inputs", {cache:"no-store"});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    gapId("inputs-period").textContent = data.start + " to " + data.end + " · "
+      + data.common_sessions + " of " + data.sessions + " sessions with all inputs and an actual opening gap.";
+    const models = Object.entries(data.models);
+    gapId("inputs-models").replaceChildren(...models.map(([key, model]) => gapRow([
+      model.label, model.available + " / " + data.sessions,
+      data.common_sessions ? model.correct + " / " + data.common_sessions : "—",
+      gapRate(model.accuracy), key === "gift" || model.delta == null ? "—"
+        : (model.delta > 0 ? "+" : "") + (100 * model.delta).toFixed(1) + " pp"
+    ])));
+    gapId("inputs-method").textContent = "All comparisons use the same sessions and the existing ±"
+      + data.threshold_pct.toFixed(2) + "% flat band. Fixed blend weights: GIFT NIFTY 2, global indices 1, prior-session cash flows 0.2. "
+      + "Upstox candles were filtered by their feed delays at " + data.decision_time + " IST. "
+      + "FII/DII values come from dated archives of NSE’s provisional cash reports and are rounded to the nearest crore. "
+      + "The blend scores are used to assign classes. They are directional signals.";
+    gapId("inputs-rows").replaceChildren(...data.rows.slice().reverse().map(item => {
+      const cueCount = Object.keys(item.global_bars).length;
+      const row = gapRow([item.date, gapOutcome(item.actual, item.actual_pct),
+        ...models.map(([key]) => {
+          const prediction = item.predictions[key];
+          return prediction ? gapOutcome(prediction.label, prediction.score) : "Unavailable";
+        }),
+        (item.global_cue == null ? "Global coverage incomplete" : cueCount + " global indices")
+          + (item.institutional_flow ? " · " : " · FII/DII unavailable")
+      ]);
+      if (item.institutional_flow) {
+        const source = document.createElement("a");
+        source.href = item.institutional_flow.source;
+        source.textContent = "FII/DII " + item.institutional_flow.date;
+        source.target = "_blank";
+        source.rel = "noopener noreferrer";
+        row.lastElementChild.append(source);
+      }
+      return row;
+    }));
+    gapId("inputs-results").hidden = false;
+  } catch (error) {
+    gapId("inputs-period").textContent = error.message || "Unable to load the comparison.";
+  }
+}
+async function loadGapWindows() {
+  try {
+    const response = await fetch("/api/market/gap-backtest?scope=windows", {cache:"no-store"});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    const windows = data.windows.slice().reverse();
+    const first = windows.at(-1);
+    gapId("windows-period").textContent = first.start + " to " + windows[0].end
+      + " · " + windows.length + " non-overlapping windows · Upstox";
+    gapId("windows-rows").replaceChildren(...windows.map(window => gapRow([
+      window.start + " to " + window.end,
+      window.scored + " / " + window.sessions + " · " + gapRate(window.scored / window.sessions),
+      window.correct + " / " + window.scored,
+      gapRate(window.accuracy), gapRate(window.flat_baseline_accuracy)
+    ])));
+    gapId("windows-method").textContent = "Fixed cutoff " + first.decision_time
+      + " IST, with a two-minute GIFT NIFTY feed delay allowance and a ±"
+      + first.threshold_pct.toFixed(2) + "% flat band. Coverage is the share of scheduled sessions with both a prediction and an actual NIFTY gap.";
+    const missing = windows.flatMap(window => window.rows.filter(row => row.correct == null));
+    gapId("windows-missing").replaceChildren(...(missing.length ? missing.map(row => {
+      const item = document.createElement("li");
+      item.textContent = row.date + " · Missing " + row.missing.join(", ");
+      return item;
+    }) : [Object.assign(document.createElement("li"), {textContent:"Every session was scored."})]));
+    gapId("windows-results").hidden = false;
+  } catch (error) {
+    gapId("windows-period").textContent = error.message || "Unable to load the window results.";
+  }
+}
+function bandTable(data, mode, label) {
+  const table = document.createElement("table");
+  table.setAttribute("aria-label", label);
+  const header = table.createTHead().insertRow();
+  for (const title of ["Window", "Coverage", ...data.bands.map(band => "±" + band.toFixed(2) + "%")]) {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = title;
+    header.append(cell);
+  }
+  const body = table.createTBody();
+  const rows = data.windows.slice().reverse();
+  if (data.total) rows.push(data.total);
+  for (const window of rows) {
+    body.append(gapRow([
+      window.start ? window.start + " to " + window.end : "All five windows",
+      window.scored + " / " + window.sessions + " · " + gapRate(window.scored / window.sessions),
+      ...window.results.map(result => window.scored
+        ? gapRate(result[mode] / window.scored) + " (" + result[mode] + "/" + window.scored + ")" : "—"),
+    ]));
+  }
+  return table;
+}
+
+async function loadGapBands() {
+  try {
+    const response = await fetch("/api/market/gap-backtest?scope=bands", {cache:"no-store"});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    gapId("bands-status").textContent = data.total.scored + " of " + data.total.sessions
+      + " sessions scored · Same 30-session windows · " + data.decision_time + " IST cutoff";
+    gapId("bands-fixed").replaceChildren(bandTable(data, "fixed_correct", "Accuracy against the fixed actual gap band"));
+    gapId("bands-matched").replaceChildren(bandTable(data, "matched_correct", "Accuracy with matched prediction and actual bands"));
+    gapId("bands-method").textContent = "The main table uses a fixed ±" + data.baseline_threshold_pct.toFixed(2)
+      + "% band for actual NIFTY gaps. Saved GIFT NIFTY candles include the two-minute feed delay allowance. "
+      + "Coverage is shared across bands because each uses the same prices.";
+    gapId("bands-results").hidden = false;
+  } catch (error) {
+    gapId("bands-status").textContent = error.message || "Unable to load the flat-band comparison.";
+  }
+}
+async function loadGapHoldout() {
+  try {
+    const response = await fetch("/api/market/gap-backtest?scope=band-holdout", {cache:"no-store"});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    const [window] = data.windows;
+    gapId("holdout-status").textContent = window.sessions + " sessions before " + data.before
+      + " · " + data.decision_time + " IST cutoff";
+    gapId("holdout-table").replaceChildren(bandTable(data, "fixed_correct", "Holdout accuracy and coverage"));
+    gapId("holdout-method").textContent = "Actual NIFTY gaps use a fixed ±" + data.baseline_threshold_pct.toFixed(2)
+      + "% band. Both predictions use the same completed GIFT NIFTY candles with a two-minute feed delay allowance.";
+    const missing = data.rows.filter(row => row.correct == null);
+    gapId("holdout-missing").replaceChildren(...(missing.length
+      ? missing.map(row => Object.assign(document.createElement("li"), {
+          textContent: row.date + " · Missing " + row.missing.join(", ")
+        }))
+      : [Object.assign(document.createElement("li"), {textContent:"Every session was scored."})]));
+    gapId("holdout-results").hidden = false;
+  } catch (error) {
+    gapId("holdout-status").textContent = error.message || "Unable to load the holdout.";
+  }
+}
+async function loadGapTracking() {
+  try {
+    const response = await fetch("/api/market/gap-tracking", {cache:"no-store"});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    const count = data.captured + " / " + data.sessions + " forecasts captured · " + data.scored + " scored";
+    gapId("forward-status").textContent = data.sessions ? count : "Waiting for the first scheduled 09:14 IST capture.";
+    gapId("forward-summary").replaceChildren(...data.bands.map(band => gapRow([
+      "±" + band.threshold.toFixed(2) + "%" + (band.threshold === data.live_band ? " · Live" : ""),
+      data.scored ? band.correct + " / " + data.scored : "—",
+      data.scored ? gapRate(band.correct / data.scored) : "—"
+    ])));
+    gapId("forward-method").textContent = "Both bands are saved at " + data.decision_time
+      + " IST from the same completed GIFT NIFTY candle, allowing for a two-minute feed delay. "
+      + "Both are scored against the actual NIFTY open using a fixed ±" + data.actual_band.toFixed(2)
+      + "% flat band. Missed captures remain visible.";
+    gapId("forward-rows").replaceChildren(...data.rows.map(row => gapRow([
+      row.date, row.predicted_pct == null ? "—" : row.predicted_pct.toFixed(2) + "%",
+      row.predictions["0.25"] || "—", row.predictions["0.35"] || "—",
+      row.actual_label ? gapOutcome(row.actual_label, row.actual_pct) : "Awaiting opening print",
+      row.observed_at ? "Captured · data received " + row.observed_at.slice(11,19) + " IST" : row.prediction_status
+    ])));
+    gapId("forward-results").hidden = false;
+  } catch (error) {
+    gapId("forward-status").textContent = error.message || "Unable to load live tracking.";
+  } finally {
+    setTimeout(loadGapTracking, 30000);
+  }
+}
+loadGapTracking();
+loadGapHoldout();
+loadGapBands();
+loadGapWindows();
+loadGapInputs();
+loadGapReport();
+</script></body></html>

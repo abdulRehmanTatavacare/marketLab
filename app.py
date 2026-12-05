@@ -4,9 +4,10 @@ Run ./run.sh, then open http://localhost:8810.
 
 Two data engines run side by side: sm/ (the Smart Money tape) and sx/ (the Sector Map)."""
 import json
+import re
 import threading
 import time
-import urllib.parse
+from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -18,16 +19,35 @@ from sm import feed as F
 from sx import live as L
 from sx import market as M
 from sx import news as N
-from sx import smc
+from sx import calendar as CAL
 from sx import universe as U
 from lab import live as LV
+from lab import chat_service as CHAT
+from lab import options_chain as CHAIN
+from lab import upstox_oauth as UPSTOX_OAUTH
+from lab import intraday_pcr as INTRADAY_PCR
+from lab import gap_backtest as GAP_BACKTEST
+from lab import gap_tracking as GAP_TRACKING
+from lab import forward_paper as FORWARD_PAPER
+from lab import personal_space as PERSONAL
+from lab import live_quotes as LIVE_QUOTES
+from lab import quote_open_check as QUOTE_CHECK
+from lab import accounts as ACCOUNTS
+from lab import gap_inputs_backtest as GAP_INPUTS_BACKTEST
+from lab import market_overview as OVERVIEW
+from lab import intraday_setups as SETUPS
+from lab import setup_replay as SETUP_BACKTEST
+from lab.options_backtest import OUTPUT as OPTIONS_BACKTEST
 from lab import swing_live as SW
 from lab import research as RS
 from lab.strategies import STRATEGIES
 
 ROOT = Path(__file__).resolve().parent
-PORT = 8810
+PORT = int(ACCOUNTS.setting("PORT", "8810"))
+BIND = ACCOUNTS.setting("MARKET_LAB_BIND", "127.0.0.1")
+PUBLIC_ORIGIN = ACCOUNTS.setting("MARKET_LAB_PUBLIC_ORIGIN").rstrip("/")
 _C = {}
+_DISPLAY_LOG_LOCK = threading.Lock()
 
 
 def cached(key, secs, fn):
@@ -45,7 +65,7 @@ def r2(x):
 # ---------- sectors ----------
 
 def sec_members(sec):
-    return U.members(sec, list((L.S["members"].get(sec["index"]) or {}).keys()))
+    return U.members(sec)
 
 
 def series_for(sec):
@@ -169,6 +189,17 @@ def rel_chart(a, b, items):
     return {"dates": dates, "a": [r2(x) for x in df.iloc[:, 0]], "b": [r2(x) for x in df.iloc[:, 1]], "pins": pins(items, dates)}
 
 
+def sector_headlines():
+    news = []
+    for sec in U.SECTORS:
+        for h in N.sector(sec["name"], wait=False)[:4]:
+            news.append({**h, "sector": sec["name"]})
+    news.sort(key=lambda h: h["time"], reverse=True)
+    for h in news[:14]:
+        h["since"] = since(h["sector"], h["time"])
+    return news[:14]
+
+
 def horizon(rng):
     rk, vals = ranks_now(rng)
     first = L.S["day"]["snaps"][0]["sec"] if L.S["day"]["snaps"] else {}
@@ -177,7 +208,7 @@ def horizon(rng):
     secs = []
     for sec in U.SECTORS:
         mem = sec_members(sec)
-        size = sum((L.S["stocks"].get(s) or {}).get("ffmc", 0) for s in mem)
+        size = sum((U.U["cls"].get(s) or {}).get("ffmc") or 0 for s in mem)
         ix = L.index_value(sec["index"])
         v = vals.get(sec["name"])
         trail = None
@@ -196,13 +227,7 @@ def horizon(rng):
                 prev[sec["name"]] = float(sr.iloc[-6] / sr.iloc[-6 - n] - 1)
         order = sorted(prev, key=lambda k: -prev[k])
         climb = [{"name": k, "from": order.index(k) + 1, "to": rk[k]} for k in order if k in rk]
-    news = []
-    for sec in U.SECTORS:
-        for h in N.sector(sec["name"], wait=False)[:4]:
-            news.append({**h, "sector": sec["name"]})
-    news.sort(key=lambda h: h["time"], reverse=True)
-    for h in news[:14]:
-        h["since"] = since(h["sector"], h["time"])
+    news = sector_headlines()
     mk = _C.get("mk", (0, []))[1]
     n = nifty_hist()
     chart = None
@@ -233,7 +258,6 @@ def sector_view(name, rng):
     if not sec:
         return {"error": "unknown sector"}
     mem = sec_members(sec)
-    L.focus(mem)
     rows = [stock_row(s) for s in mem]
     rows = [r for r in rows if r["ltp"]]
     groups = {}
@@ -251,15 +275,7 @@ def sector_view(name, rng):
     snaps = L.S["day"]["snaps"]
     first = snaps[0]["sec"] if snaps else {}
     rk_open = sorted(first, key=lambda k: -first[k]).index(sec["name"]) + 1 if sec["name"] in first else None
-    # stocks the sector index holds that NSE's classification files under another sector
-    ix_mem = set((L.S["members"].get(sec["index"]) or {}).keys())
-    own = set(U.members(sec))
     others = []
-    for s in sorted(ix_mem - own):
-        o = next((x for x in U.SECTORS if x is not sec and s in U.members(x)), None)
-        if o:
-            p = L.price(s)
-            others.append({"sym": s, "sector": o["name"], "ltp": r2(p.get("ltp")), "pct": r2(p.get("pct"))})
     ser = all_series().get(sec["name"])
     wk_above = 0
     for r in rows:
@@ -287,18 +303,12 @@ def sector_view(name, rng):
 def stock_view(sym):
     sym = sym.upper()
     c = U.U["cls"].get(sym) or {}
-    try:
-        q = cached(("q", sym), 30, lambda: U.quote(sym))
-    except Exception:
-        q = {}
-    c = {**c, **{k: v for k, v in q.items() if v is not None and k in ("delivery", "volume", "pe", "high52", "low52", "mcap", "name", "basic", "industry", "sector")}}
     row = stock_row(sym, c)
     sec = next((x for x in U.SECTORS if sym in sec_members(x)), None)
     peers = []
     if sec:
         peers = [stock_row(s) for s in sec_members(sec)]
         peers = [p for p in peers if p["group"] == row["group"] and p["ltp"]]
-    L.focus([sym] + [p["sym"] for p in peers])
     st = U.stats(sym)
     h = U.U["hist"].get(sym)
     sser = all_series().get(sec["name"]) if sec else None
@@ -347,26 +357,134 @@ def search(q):
 
 
 def chart(sym, tf):
-    rng = {"1m": "5d", "5m": "1mo", "15m": "60d", "60m": "2y", "1d": "5y"}[tf]
-    y = sym if sym.startswith("^") else sym + ".NS"
-    d = M.get_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y)}?interval={tf}&range={rng}")["chart"]["result"][0]
-    o = d["indicators"]["quote"][0]
-    df = pd.DataFrame({k: o[k] for k in ("open", "high", "low", "close", "volume")},
-                      index=pd.to_datetime(d["timestamp"], unit="s", utc=True)).dropna(subset=["open", "high", "low", "close"])
-    df["volume"] = df["volume"].fillna(0)
-    rd = smc.read(df, 2 if tf in ("1m", "5m") else 3) if len(df) >= 30 else None
-    m = d["meta"]
-    return {"sym": sym, "tf": tf, "ltp": m.get("regularMarketPrice"), "prev": m.get("chartPreviousClose"), "time": m.get("regularMarketTime"),
-            "candles": [{"time": int(t.timestamp()), "open": r.open, "high": r.high, "low": r.low, "close": r.close, "volume": r.volume} for t, r in df.iterrows()],
-            "read": rd}
+    return F.chart(sym, tf)
 
 
-def tick(syms):
-    """Live prices for the symbols on screen (the page polls this every 3 seconds)."""
-    out = {s: {"ltp": r2(L.price(s).get("ltp")), "pct": r2(L.price(s).get("pct"))} for s in syms}
-    ix = {s["name"]: {"v": r2(L.index_value(s["index"]).get("pct")), "last": L.index_value(s["index"]).get("last")} for s in U.SECTORS}
-    n = L.index_value("NIFTY 50")
-    return {"stocks": out, "sectors": ix, "nifty": {"v": r2(n.get("pct")), "last": n.get("last")}, "time": L.S["time"], "market": M.market_status()}
+def tick(syms, live=None):
+    market_state = M.market_status()
+    feed_state, rows = live or ("snapshot", {})
+
+    def quote(base, symbol):
+        return LIVE_QUOTES.overlay(base, rows.get(symbol), market_state == "open")
+
+    stocks = {s: quote(L.price(s), s) for s in syms}
+    indices = {s["name"]: quote(L.index_value(s["index"]), s["index"]) for s in U.SECTORS}
+    n = quote(L.index_value("NIFTY 50"), "NIFTY 50")
+    return {"source": "Upstox market quotes",
+            "stocks": {s: {"ltp": r2(q.get("ltp")), "pct": r2(q.get("pct"))} for s, q in stocks.items()},
+            "sectors": {s: {"v": r2(q.get("pct")), "last": q.get("ltp") or q.get("last")} for s, q in indices.items()},
+            "nifty": {"v": r2(n.get("pct")), "last": n.get("ltp") or n.get("last")},
+            "time": L.S["time"], "market": market_state, "feed_errors": L.S["errors"],
+            "freshness": LIVE_QUOTES.freshness(feed_state, [*stocks.values(), *indices.values(), n], market_state)}
+
+
+def quote_universe():
+    return [*F.STATE["meta"], *F.INDICES, *U.U["list"], "NIFTY 50",
+            *(sector["index"] for sector in U.SECTORS)]
+
+
+CHAT_JOBS = CHAT.Jobs()
+
+
+def platform_status():
+    return {"ready": bool(L.S["indices"]) and bool(U.U["cls"]), "progress": U.U["progress"],
+            "time": L.S["time"], "classified": len(U.U["cls"]), "history": len(U.U["hist"])}
+
+
+def chat_tool(name, args):
+    view = args.get("view")
+    if name == "jobs":
+        return {"jobs": CHAT_JOBS.list()}
+    if name in ("options", "compare_options"):
+        if not OPTIONS_BACKTEST.is_file():
+            return {"error": "No saved NIFTY options report yet."}
+        report = json.loads(OPTIONS_BACKTEST.read_text())
+        if name == "compare_options":
+            return CHAT.compare_options(report, args)
+        return CHAT.summarize_options(report, args)
+    if name == "intraday_setups":
+        return {symbol: SETUPS.snapshot(symbol) for symbol in ([args["symbol"]] if args.get("symbol") else SETUPS.SYMBOLS)}
+    if name == "intraday_pcr":
+        return INTRADAY_PCR.status()
+    if name == "options_chain":
+        return CHAIN.for_chat(args.get("expiry"), args.get("strike"), args.get("include_history") is True)
+    if name == "market":
+        if view in (None, "status"):
+            snapshot = F.snapshot(paths=False)
+            return {"sources": ["/api/status", "/api/sm/live"], **platform_status(),
+                    "smart_money_time": snapshot["time"], "market": snapshot["market"],
+                    "indices": snapshot["indices"], "bull": snapshot["bull"][:10], "bear": snapshot["bear"][:10],
+                    "feed_errors": snapshot["errors"]}
+        if view == "quote":
+            sym = CHAT.symbol(args.get("symbol"))
+            return {"source": "/api/sm/quote", "symbol": sym, **F.quote(sym)}
+        if view == "chart":
+            sym, interval = CHAT.symbol(args.get("symbol")), args.get("interval", "1d")
+            if interval not in ("1m", "5m", "15m", "60m", "1d"):
+                raise ValueError("Unknown chart interval.")
+            data = F.chart(sym, interval)
+            return {"source": "/api/sm/chart", "symbol": sym, "interval": interval,
+                    **{key: value[-45:] if isinstance(value, list) else value for key, value in data.items()}}
+        if view == "sectors":
+            period = {"today":"today", "1w":"w1", "1m":"m1", "3m":"m3"}.get(args.get("range", "today"))
+            if period is None:
+                raise ValueError("Unknown sector period.")
+            data = horizon(period)
+            sectors = [{key: value for key, value in row.items() if key != "path"} for row in data["sectors"]]
+            return {"source": "/api/horizon", "range": period, "feed_time": L.S["time"],
+                    "sectors": sectors, "nifty": data["nifty"], "news": data["news"][:8]}
+    if name == "research":
+        query = args.get("query")
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 80:
+            raise ValueError("Enter a ticker, sector or search query.")
+        if view == "company":
+            sym = CHAT.symbol(query)
+            if sym in LV.B.INDICES:
+                raise ValueError("Company reports are for NSE stocks.")
+            return {"source": "/api/research", "data": RS.report(sym)}
+        if view == "stock":
+            return {"source": "/api/stock", "data": stock_view(CHAT.symbol(query))}
+        if view == "sector":
+            sector = next((item["name"] for item in U.SECTORS if item["name"].casefold() == query.strip().casefold()), None)
+            if sector is None:
+                raise ValueError("Use an exact sector name from the sectors tool.")
+            data = sector_view(sector, "today")
+            return {"source": "/api/sector", "data": {k: v[:20] if isinstance(v, list) else v for k, v in data.items()}}
+        if view == "search":
+            return {"source": "/api/search", "data": search(query)}
+    if name == "signals":
+        strategy = args.get("strategy")
+        if strategy not in ("vix", "turtle", "trin", "pcr"):
+            raise ValueError("Choose vix, turtle, trin, or pcr.")
+        path = M.DATA / f"nifty_{strategy}.csv"
+        if not path.is_file():
+            return {"error": "This daily signal series has not been exported."}
+        frame = pd.read_csv(path).tail(20)
+        return {"source": f"data/{path.name}", "data": json.loads(frame.to_json(orient="records")),
+                "note": "Saved end-of-day signal export. Use its final session to assess freshness."}
+    if name == "strategy_lab":
+        if view in (None, "swing"):
+            data = SW.summary()
+            fields = ("built", "cost_pct", "stocks", "trades", "candidate", "strategies", "list", "exits", "error")
+            return {"source": "/api/lab/swing", "data": {key: data[key] for key in fields if key in data}}
+        if view == "intraday":
+            path = M.DATA / "lab_summary.json"
+            if not path.is_file():
+                return {"source": "/api/lab/summary", "error": "No intraday research summary has been built."}
+            data = json.loads(path.read_text())
+            return {"source": "/api/lab/summary", "data": {k: v[:12] if isinstance(v, list) else v for k, v in data.items()}}
+        if view == "journal":
+            return {"source": "/api/lab/journal", "data": LV.journal()}
+        if view == "trades":
+            sym, interval = CHAT.symbol(args.get("symbol")), args.get("interval", "1d")
+            if interval not in ("1d", "5m", "60m"):
+                raise ValueError("Unknown strategy interval.")
+            if sym in LV.B.INDICES and interval == "1d":
+                return {"source": "/api/lab/trades", "note": "Index intraday strategy trades are on the 5m or 60m chart."}
+            data = SW.trades_for(sym) if sym not in LV.B.INDICES else LV.chart_trades(sym, interval)
+            return {"source": "/api/lab/trades", "symbol": sym, "interval": interval,
+                    **{k: v[-20:] if isinstance(v, list) else v for k, v in data.items()}}
+    raise ValueError("Unknown platform view.")
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -376,20 +494,350 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def send_json(self, obj, code=200):
+    def send_json(self, obj, code=200, cookie=None):
         body = json.dumps(obj, default=str).encode()
         self.send_response(code)
+        if cookie is not None:
+            self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
+    def allowed_origin(self):
+        host = self.headers.get("Host", "")
+        if host in (f"localhost:{PORT}", f"127.0.0.1:{PORT}"):
+            return f"http://{host}"
+        if PUBLIC_ORIGIN and host == urlparse(PUBLIC_ORIGIN).netloc:
+            return PUBLIC_ORIGIN
+        return None
+
+    def session_token(self):
+        # Other apps on localhost can set cookies containing characters that
+        # SimpleCookie rejects. Validate only our URL-safe token.
+        for header in self.headers.get_all("Cookie", ()):
+            for item in header.split(";"):
+                name, separator, token = item.strip().partition("=")
+                if separator and name == ACCOUNTS.COOKIE and re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+                    if ACCOUNTS.user(token):
+                        return token
+        return ""
+
+    def session_cookie(self, token, max_age):
+        secure = "; Secure" if self.allowed_origin() == PUBLIC_ORIGIN else ""
+        return f"{ACCOUNTS.COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}"
+
+    def end_headers(self):
+        if urlparse(self.path).path in ("/", "/index.html", "/login.html") and self.command in ("GET", "HEAD"):
+            self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+    def finish_form_login(self, token, target):
+        fragment = target if re.fullmatch(r"#[A-Za-z0-9_-]{1,80}", target) else ""
+        self.send_response(303)
+        destination = "/" if token else "/?login=invalid"
+        self.send_header("Location", destination + fragment)
+        if token:
+            self.send_header("Set-Cookie", self.session_cookie(token, ACCOUNTS.SESSION_SECONDS))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def login_page(self, path):
+        if path in ("/", "/index.html", "/login.html"):
+            self.path = "/login.html"
+            return True
+        return False
+
+    def do_HEAD(self):
+        if not self.allowed_origin():
+            return self.send_error(404)
+        if not ACCOUNTS.user(self.session_token()) and not self.login_page(urlparse(self.path).path):
+            return self.send_error(401)
+        return super().do_HEAD()
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        if path not in ("/api/chat", "/api/chat/jobs", "/api/options/upstox/connect", "/api/options/chain/display-lag",
+                        "/api/auth/login", "/api/auth/logout", "/api/personal/portfolio",
+                        "/api/personal/options-display-check", "/api/quotes/display-check"):
+            return self.send_json({"error": "Unknown endpoint."}, 404)
+        origin = self.allowed_origin()
+        if not origin or self.headers.get("Origin") != origin:
+            return self.send_json({"error": "This request must come from the dashboard origin."}, 403)
+        username = ACCOUNTS.user(self.session_token())
+        if path != "/api/auth/login" and not username:
+            return self.send_json({"error": "Sign in to Market Lab."}, 401)
+        if path == "/api/auth/logout":
+            ACCOUNTS.logout(self.session_token())
+            return self.send_json({"ok": True}, cookie=self.session_cookie("", 0))
+        if path == "/api/options/upstox/connect":
+            try:
+                return self.send_json({"authorization_url": UPSTOX_OAUTH.start()})
+            except ValueError as error:
+                return self.send_json({"error": str(error)}, 503)
+        content_type = self.headers.get_content_type()
+        form_login = path == "/api/auth/login" and content_type == "application/x-www-form-urlencoded"
+        if not form_login and content_type != "application/json":
+            return self.send_json({"error": "Expected JSON."}, 415)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 1 <= length <= 120_000:
+                raise CHAT.ChatError("Invalid request size.", 413)
+            body = self.rfile.read(length)
+            if form_login:
+                fields = parse_qs(body.decode("utf-8"), max_num_fields=3)
+                payload = {key: values[0] for key, values in fields.items()}
+            else:
+                payload = json.loads(body)
+            if not isinstance(payload, dict):
+                raise CHAT.ChatError("Expected a JSON object.")
+            if path == "/api/auth/login":
+                token = ACCOUNTS.login(payload.get("username"), payload.get("password"))
+                if token:
+                    ACCOUNTS.logout(self.session_token())
+                if form_login:
+                    return self.finish_form_login(token, payload.get("return_to", ""))
+                if not token:
+                    return self.send_json({"error": "Invalid username or password."}, 401)
+                return self.send_json({"ok": True}, cookie=self.session_cookie(token, ACCOUNTS.SESSION_SECONDS))
+            if path == "/api/personal/portfolio":
+                try:
+                    return self.send_json({"portfolio": ACCOUNTS.save(username, payload)})
+                except ValueError as error:
+                    return self.send_json({"error": str(error)}, 400)
+            if path == "/api/quotes/display-check":
+                day = ACCOUNTS.setting("MARKET_LAB_OPTION_CHECK_DATE")
+                if payload.get("date") != day or M.now_ist().date().isoformat() != day:
+                    return self.send_json({"recorded": False})
+                panel = payload["panel"]
+                if panel not in QUOTE_CHECK.PANELS:
+                    raise ValueError("Unknown quote panel")
+                return self.send_json({"recorded": QUOTE_CHECK.capture(
+                    panel, "rendered", payload["feed_at"], shown_at=payload["shown_at"],
+                    visible=payload.get("visible") is True)})
+            if path == "/api/personal/options-display-check":
+                day = ACCOUNTS.setting("MARKET_LAB_OPTION_CHECK_DATE")
+                now = M.now_ist()
+                if not day or payload.get("date") != day or now.date().isoformat() > day:
+                    return self.send_json({"error": "The options display check is inactive."}, 409)
+                if payload.get("kind") == "heartbeat":
+                    token = self.session_token()
+                    if not ACCOUNTS.renew(token):
+                        return self.send_json({"error": "Sign in to Market Lab."}, 401)
+                    return self.send_json({"ok": True}, cookie=self.session_cookie(token, ACCOUNTS.SESSION_SECONDS))
+                if now.date().isoformat() != day:
+                    return self.send_json({"error": "Waiting for the display check session."}, 409)
+                symbol = payload["symbol"]
+                strategy = payload["strategy"]
+                result = SETUPS.snapshot(symbol, strategy)
+                plan = result.get("setup")
+                if not plan or result.get("as_of") != payload.get("as_of"):
+                    return self.send_json({"error": "The scanner has moved to a newer result."}, 409)
+                displayed = payload["displayed"]
+                labels = {"Entry limit", "Stop-loss", "Target 1", "Target 2", "Target 3"}
+                if (not isinstance(displayed, dict) or set(displayed) != labels
+                        or any(not isinstance(value, str) or len(value) > 80 for value in displayed.values())
+                        or not isinstance(payload["title"], str) or len(payload["title"]) > 100):
+                    raise ValueError("Incomplete display")
+                money = lambda value: float(value.split(" · ", 1)[0].replace("₹", "").replace(",", "").strip())
+                title = payload["title"]
+                side = "call" if plan["type"] == "CE" else "put"
+                strike = title.removeprefix(f"Buy {symbol} ").removesuffix(f" {side}").replace(",", "")
+                matched = (float(strike) == plan["strike"] and money(displayed["Entry limit"]) == plan["entry"]
+                           and money(displayed["Stop-loss"]) == plan["stop"]
+                           and all(money(displayed[f"Target {i}"]) == target["premium"]
+                                   for i, target in enumerate(plan["targets"], 1)))
+                entry = {"recorded_at": now.isoformat(), "visible": payload.get("visible") is True,
+                         "matched": matched, "title": title, "displayed": displayed, "scanner": result}
+                with _DISPLAY_LOG_LOCK, (M.DATA / f"personal-options-display-{day}.jsonl").open("a") as log:
+                    log.write(json.dumps(entry) + "\n")
+                return self.send_json({"recorded": True, "matched": matched})
+            if path == "/api/options/chain/display-lag":
+                timestamps = [payload[key] for key in ("as_of", "received_at", "displayed_at")]
+                times = [datetime.fromisoformat(value) for value in timestamps]
+                if any(value.tzinfo is None for value in times):
+                    raise ValueError("Missing timezone")
+                now = M.now_ist()
+                if any(abs((now - value).total_seconds()) > 30 for value in times):
+                    raise ValueError("Display sample is outside the allowed time range")
+                expiry = payload["expiry"]
+                if datetime.fromisoformat(expiry).date().isoformat() != expiry:
+                    raise ValueError("Invalid expiry")
+                entry = dict(zip(("as_of", "received_at", "displayed_at"), timestamps))
+                entry["expiry"] = expiry
+                with _DISPLAY_LOG_LOCK, (M.DATA / f"upstox-display-lag-{now.date()}.jsonl").open("a") as log:
+                    log.write(json.dumps(entry) + "\n")
+                return self.send_json({"recorded": True})
+            if path == "/api/chat/jobs":
+                return self.send_json({"job": CHAT_JOBS.start(payload.get("action"))}, 202)
+            return self.send_json(CHAT.respond(payload, chat_tool))
+        except ACCOUNTS.PyMongoError:
+            return self.send_json({"error": "Portfolio storage is unavailable. Check MongoDB configuration and connectivity."}, 503)
+        except CHAT.ChatError as error:
+            return self.send_json({"error": str(error)}, error.status)
+        except (ValueError, TypeError, KeyError, UnicodeError):
+            return self.send_json({"error": "Invalid JSON or request value."}, 400)
+
+    def stream_market_panel(self, panel, symbols=(), monitor=False, groups=None):
+        token = self.session_token()
+        feed = LIVE_QUOTES.FEED
+        initial = {}
+        if panel == "portfolio":
+            feed.subscribe(symbols)
+        try:
+            self.connection.settimeout(15)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            if panel == "portfolio":
+                try:
+                    initial = PERSONAL.portfolio_quotes(",".join(symbols))
+                except (OSError, ValueError, KeyError):
+                    pass
+            revision, sent = -1, None
+            first = True
+            while ACCOUNTS.user(token):
+                revision = feed.wait(revision)
+                state, live = feed.snapshot()
+                if panel == "smart":
+                    payload = F.snapshot(paths=first, live=(state, live))
+                    identity = (payload["time"], payload["freshness"]["feed_at"], payload["freshness"]["state"])
+                elif panel == "sector":
+                    payload = tick(list(U.U["list"]), (state, live))
+                    identity = (payload["time"], payload["freshness"]["feed_at"], payload["freshness"]["state"])
+                else:
+                    mode = M.market_status()
+                    quotes = {}
+                    for symbol in symbols:
+                        prior = initial.get(symbol, {})
+                        base = L.price(symbol)
+                        if (prior.get("time") or 0) >= (base.get("time") or 0):
+                            base = prior
+                        quotes[symbol] = {
+                            **LIVE_QUOTES.overlay(base, live.get(symbol), mode == "open"),
+                            "sector": (U.U["cls"].get(symbol) or {}).get("sector") or "Unclassified",
+                        }
+                    payload = {"quotes": quotes, "market": mode, "state": state}
+                    identity = (state, mode, tuple((q.get("feed_at"), q.get("time"), q.get("ltp")) for q in quotes.values()))
+                if identity != sent:
+                    if monitor:
+                        if panel == "portfolio":
+                            for label, members in (groups or {}).items():
+                                stamp = max((quotes.get(symbol, {}).get("feed_at") or 0 for symbol in members), default=0)
+                                if stamp:
+                                    QUOTE_CHECK.capture(label, "sent", stamp)
+                        else:
+                            stamp = payload["freshness"].get("feed_at")
+                            if stamp:
+                                QUOTE_CHECK.capture(panel, "sent", stamp)
+                    encoded = json.dumps(payload, separators=(",", ":"))
+                    self.wfile.write(f"data: {encoded}\n\n".encode())
+                    sent = identity
+                    first = panel == "smart" and not payload["stocks"]
+                else:
+                    self.wfile.write(b": heartbeat\n\n")
+                self.wfile.flush()
+                time.sleep(0.75)
+        except OSError:
+            pass
+        finally:
+            if panel == "portfolio":
+                feed.unsubscribe(symbols)
+
+    def stream_option_setups(self, strategy):
+        if strategy not in SETUPS.STRATEGIES:
+            return self.send_json({"error": "Select a valid setup strategy."}, 400)
+        token = self.session_token()
+        self.connection.settimeout(15)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        revision, sent = -1, None
+        try:
+            while ACCOUNTS.user(token):
+                revision = SETUPS.wait_for_update(revision)
+                snapshots = [SETUPS.snapshot(symbol, strategy) for symbol in SETUPS.SYMBOLS]
+                identity = tuple((item["status"], item.get("as_of") if item["status"] != "closed" else None)
+                                 for item in snapshots)
+                if identity != sent:
+                    payload = json.dumps(snapshots, separators=(",", ":"), allow_nan=False)
+                    self.wfile.write(f"data: {payload}\n\n".encode())
+                    sent = identity
+                else:
+                    self.wfile.write(b": heartbeat\n\n")
+                self.wfile.flush()
+        except OSError:
+            pass
+
+    def stream_option_chain(self):
+        self.connection.settimeout(15)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        revision = -1
+        try:
+            self.wfile.write(b": connected\n\n")
+            self.wfile.flush()
+            while True:
+                revision, snapshot = CHAIN.STREAM.wait_for_snapshot(revision)
+                if snapshot is None:
+                    self.wfile.write(b": heartbeat\n\n")
+                else:
+                    self.wfile.write(b"data: " + json.dumps(snapshot, separators=(",", ":")).encode() + b"\n\n")
+                self.wfile.flush()
+        except OSError:
+            pass
+
     def do_GET(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == UPSTOX_OAUTH.CALLBACK:
+            message, status = UPSTOX_OAUTH.complete(self.headers.get("Host", ""), q)
+            body = message.encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            return self.wfile.write(body)
+        if not self.allowed_origin():
+            return self.send_error(404)
+        username = ACCOUNTS.user(self.session_token())
+        if not username:
+            if self.login_page(u.path):
+                return super().do_GET()
+            return self.send_json({"error": "Sign in to Market Lab."}, 401)
         try:
+            if u.path == "/api/personal/portfolio":
+                return self.send_json({"portfolio": ACCOUNTS.load(username)})
+            if u.path == "/api/chat/status":
+                return self.send_json({"configured": bool(CHAT.credential()),
+                                       "actions": CHAT.ACTIONS, "jobs": CHAT_JOBS.list()})
             # Smart Money
+            if u.path in {"/api/sm/events", "/api/sector/events", "/api/personal/quotes/events"}:
+                monitor = bool(q.get("verifyQuotes")) and q["verifyQuotes"] == ACCOUNTS.setting("MARKET_LAB_OPTION_CHECK_DATE")
+                if u.path != "/api/personal/quotes/events":
+                    panel = "smart" if u.path == "/api/sm/events" else "sector"
+                    return self.stream_market_panel(panel, monitor=monitor)
+                try:
+                    symbols = PERSONAL.portfolio_symbols(q.get("symbols", "").upper(), limit=24)
+                    groups = {name: PERSONAL.portfolio_symbols(q.get(name, "").upper())
+                              for name in ("holdings", "watchlist")} if monitor else None
+                except ValueError as error:
+                    return self.send_json({"error": str(error)}, 400)
+                return self.stream_market_panel("portfolio", symbols, monitor, groups)
             if u.path == "/api/sm/live":
                 return self.send_json(F.snapshot(paths=q.get("paths", "1") == "1"))
             if u.path == "/api/sm/chart":
@@ -399,7 +847,7 @@ class Handler(SimpleHTTPRequestHandler):
             # Research note under the stock chart
             if u.path == "/api/research":
                 sym = q.get("sym", "").upper()
-                if not sym or sym in {"NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY"}:
+                if not re.fullmatch(r"[A-Z0-9][A-Z0-9_&-]{0,23}", sym) or sym in {"NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY"}:
                     return self.send_json({"error": "indices have no company report"})
                 return self.send_json(RS.report(sym, fresh=q.get("fresh") == "1"))
             # Strategy Lab
@@ -409,6 +857,62 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json(SW.trades_for(sym, q.get("strat") or None, q.get("exit") or None))
                 if q.get("tf") == "1d":
                     return self.send_json({"trades": [], "note": "Index: the intraday system runs on the 5m chart."})
+            if u.path == "/api/options/intraday-pcr":
+                result = INTRADAY_PCR.status()
+                label = CHAT.ACTIONS["replay_intraday_pcr"]
+                result["job"] = next((job for job in CHAT_JOBS.list() if job["label"] == label), None)
+                return self.send_json(result)
+            if u.path == "/api/options/setups/session":
+                try:
+                    return self.send_json(SETUP_BACKTEST.session_playback(
+                        q.get("symbol", "NIFTY").upper(), q.get("target", "T2"), q.get("date"),
+                        q.get("strategy", "opening-range")))
+                except ValueError as error:
+                    return self.send_json({"error": str(error)}, 400)
+                except Exception as error:
+                    print(f"Intraday session replay: {type(error).__name__}: {error}", flush=True)
+                    return self.send_json({"error": "Historical candles or option contracts are unavailable from Upstox."}, 503)
+            if u.path == "/api/options/setups/forward-paper":
+                return self.send_json(FORWARD_PAPER.stats())
+            if u.path == "/api/options/setups/backtest":
+                try:
+                    reports = {"holdout": SETUP_BACKTEST.HOLDOUT, "windows": SETUP_BACKTEST.WINDOWS,
+                               "regime": SETUP_BACKTEST.REGIME, "adx": SETUP_BACKTEST.ADX_SWEEP,
+                               "fresh-adx": SETUP_BACKTEST.FRESH_ADX, "fresh-time": SETUP_BACKTEST.FRESH_TIME,
+                               "dow": SETUP_BACKTEST.DOW_OUTPUT, "dow-time": SETUP_BACKTEST.DOW_TIME_OUTPUT,
+                               "opening-range-holdout": SETUP_BACKTEST.OPENING_RANGE_HOLDOUT,
+                               "opening-range-retest": SETUP_BACKTEST.OPENING_RANGE_RETEST,
+                               "opening-range-lengths": SETUP_BACKTEST.OPENING_RANGE_LENGTHS,
+                               "opening-range-length-holdout": SETUP_BACKTEST.OPENING_RANGE_LENGTH_HOLDOUT,
+                               "opening-range-morning": SETUP_BACKTEST.OPENING_RANGE_MORNING,
+                               "opening-range-time-holdout": SETUP_BACKTEST.OPENING_RANGE_TIME_HOLDOUT,
+                               "opening-range-time-adx": SETUP_BACKTEST.OPENING_RANGE_TIME_ADX,
+                               "index-time-holdout": SETUP_BACKTEST.INDEX_TIME_HOLDOUT,
+                               "index-time-adx30": SETUP_BACKTEST.INDEX_TIME_ADX30}
+                    report = reports.get(q.get("scope"), SETUP_BACKTEST.OUTPUT)
+                    return self.send_json(json.loads(report.read_text()))
+                except FileNotFoundError:
+                    return self.send_json({"error": "No intraday setup replay has been saved yet."}, 404)
+            if u.path == "/api/options/setups/events":
+                return self.stream_option_setups(q.get("strategy", "opening-range"))
+            if u.path == "/api/options/setups":
+                try:
+                    return self.send_json(SETUPS.snapshot(q.get("symbol", "NIFTY").upper(), q.get("strategy", "opening-range")))
+                except ValueError as error:
+                    return self.send_json({"error": str(error)}, 400)
+            if u.path == "/api/options/chain/events":
+                return self.stream_option_chain()
+            if u.path == "/api/options/chain":
+                try:
+                    return self.send_json(CHAIN.snapshot(q.get("symbol", "NIFTY").upper(), q.get("expiry")))
+                except ValueError as error:
+                    return self.send_json({"error": str(error)}, 400)
+            if u.path == "/api/lab/options":
+                try:
+                    report = json.loads(OPTIONS_BACKTEST.read_text())
+                except FileNotFoundError:
+                    return self.send_json({"error": "No NIFTY options backtest has been generated yet."}, 404)
+                return self.send_json(report)
             if u.path == "/api/lab/swing":
                 return self.send_json(SW.summary())
             if u.path == "/api/lab/trades":
@@ -420,9 +924,70 @@ class Handler(SimpleHTTPRequestHandler):
             if u.path == "/api/lab/journal":
                 return self.send_json(LV.journal())
             # Sector Map
+            if u.path == "/api/personal/quotes":
+                try:
+                    return self.send_json({"quotes": PERSONAL.portfolio_quotes(q.get("symbols", "").upper())})
+                except ValueError as error:
+                    return self.send_json({"error": str(error)}, 400)
+                except (OSError, OVERVIEW.ConnectionError):
+                    return self.send_json({"error": "Upstox holdings quotes are temporarily unavailable."}, 503)
+            if u.path == "/api/personal/swing-plans":
+                return self.send_json(PERSONAL.swing_plans(SW.STATE["live"]))
+            if u.path == "/api/personal/long-term":
+                return self.send_json({"picks": PERSONAL.long_term_picks()})
+            if u.path == "/api/personal/dividends":
+                try:
+                    return self.send_json(PERSONAL.scored_dividends())
+                except (OSError, ValueError, KeyError):
+                    return self.send_json({"error": "Dividend data is temporarily unavailable."}, 503)
+            if u.path == "/api/personal/swing-exits":
+                try:
+                    return self.send_json(PERSONAL.swing_exit_report())
+                except FileNotFoundError:
+                    return self.send_json({"error": "Swing exit report unavailable."}, 404)
+            if u.path == "/api/personal/news":
+                try:
+                    return self.send_json({"news": PERSONAL.portfolio_news(q.get("symbols", "").upper())})
+                except ValueError as error:
+                    return self.send_json({"error": str(error)}, 400)
+            if u.path == "/api/personal/ipos":
+                try:
+                    return self.send_json(PERSONAL.current_ipos())
+                except (OSError, ValueError):
+                    return self.send_json({"error": "NSE IPO feed is temporarily unavailable."}, 503)
+            if u.path == "/api/market/events":
+                calendar = CAL.upcoming(M.now_ist())
+                headlines = sector_headlines()
+                if not headlines:
+                    headlines = N.market()[:14]
+                return self.send_json({**calendar, "headlines": [
+                    {**row, "impact": CAL.impact(row["title"])} for row in headlines]})
+            if u.path == "/api/market/dividends":
+                try:
+                    return self.send_json(CAL.dividends(M.now_ist().date()))
+                except (OSError, ValueError):
+                    return self.send_json({"error": "NSE corporate actions are temporarily unavailable."}, 503)
+            if u.path == "/api/market/gap-tracking":
+                return self.send_json(GAP_TRACKING.status())
+            if u.path == "/api/market/gap-backtest":
+                try:
+                    if q.get("scope") == "bands":
+                        earlier = json.loads(GAP_INPUTS_BACKTEST.OUTPUT.read_text())
+                        return self.send_json(GAP_BACKTEST.flat_band_comparison(earlier))
+                    reports = {"inputs": GAP_INPUTS_BACKTEST.OUTPUT, "windows": GAP_BACKTEST.WINDOWS_OUTPUT,
+                               "band-holdout": GAP_BACKTEST.HOLDOUT_OUTPUT}
+                    report = reports.get(q.get("scope"), GAP_BACKTEST.OUTPUT)
+                    return self.send_json(json.loads(report.read_text()))
+                except FileNotFoundError:
+                    return self.send_json({"error": "No NIFTY opening-gap backtest is available."}, 404)
+                except ValueError as error:
+                    return self.send_json({"error": str(error)}, 422)
+            if u.path == "/api/market/overview":
+                return self.send_json(OVERVIEW.snapshot())
             if u.path == "/api/status":
-                return self.send_json({"ready": bool(L.S["indices"]) and bool(U.U["cls"]), "progress": U.U["progress"], "time": L.S["time"],
-                                       "classified": len(U.U["cls"]), "history": len(U.U["hist"])})
+                return self.send_json(platform_status())
+            if u.path == "/api/sector/replay":
+                return self.send_json(L.replay_session() or {"snaps": [], "error": "No recorded session is available yet."})
             if u.path == "/api/horizon":
                 return self.send_json(horizon(q.get("range", "today")))
             if u.path == "/api/sector":
@@ -435,6 +1000,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(chart(q.get("sym", "RELIANCE").upper(), q.get("tf", "5m")))
             if u.path == "/api/tick":
                 return self.send_json(tick([s for s in q.get("syms", "").split(",") if s][:150]))
+        except ACCOUNTS.PyMongoError:
+            return self.send_json({"error": "Portfolio storage is unavailable. Check MongoDB configuration and connectivity."}, 503)
         except Exception as e:
             import traceback
             traceback.print_exc()
@@ -449,9 +1016,24 @@ def boot():
         U.U["cls"] = json.loads(U.CLS.read_text())
     threading.Thread(target=L.run, kwargs={"log": log}, daemon=True).start()
     threading.Thread(target=F.run, kwargs={"log": log}, daemon=True).start()
+    threading.Thread(target=LIVE_QUOTES.FEED.run, args=(quote_universe,), daemon=True).start()
+    threading.Thread(target=CHAIN.STREAM.run, daemon=True).start()
+    threading.Thread(target=SETUPS.run, daemon=True).start()
+    threading.Thread(target=FORWARD_PAPER.run, daemon=True).start()
+    threading.Thread(target=GAP_TRACKING.run, daemon=True).start()
     threading.Thread(target=LV.run, kwargs={"log": log}, daemon=True).start()
     threading.Thread(target=SW.run, kwargs={"log": log}, daemon=True).start()
 
+
+    def personal_research():
+        while True:
+            try:
+                PERSONAL.warm_research()
+            except Exception as error:
+                log(f"Personal Space research: {type(error).__name__}")
+            time.sleep(3600)
+
+    threading.Thread(target=personal_research, daemon=True).start()
 
     def slow():
         while True:
@@ -474,7 +1056,19 @@ def boot():
     threading.Thread(target=warm, daemon=True).start()
 
 
+def validate_deployment():
+    if not PUBLIC_ORIGIN:
+        return
+    origin = urlparse(PUBLIC_ORIGIN)
+    if (origin.scheme != "https" or not origin.hostname or origin.username or origin.password
+            or origin.path or origin.query or origin.fragment):
+        raise SystemExit("MARKET_LAB_PUBLIC_ORIGIN must be a bare HTTPS origin.")
+    if ACCOUNTS.setting("MARKET_LAB_PASSWORD").strip() in {"", "admin"}:
+        raise SystemExit("Set a non-default MARKET_LAB_PASSWORD before enabling a public origin.")
+
+
 if __name__ == "__main__":
+    validate_deployment()
     boot()
-    print(f"Market LAB: http://localhost:{PORT}", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    print(f"Market LAB: {PUBLIC_ORIGIN or f'http://localhost:{PORT}'}", flush=True)
+    ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()

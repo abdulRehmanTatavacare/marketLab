@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Lab Chat</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6fa;color:#152033;font:14px system-ui,sans-serif}
+main{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+header,footer{background:white;padding:17px 20px}
+.heading{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.message pre{white-space:pre-wrap}.message-table{overflow:auto;margin:8px 0}
+.message table{border-collapse:collapse;font-size:12px;text-align:left;min-width:100%;white-space:nowrap}
+.message th,.message td{padding:6px 8px;border-bottom:1px solid #dbe3ec}
+.message ul{padding-left:20px;margin:5px 0}
+.message p + p{margin-top:7px}
+.pending{color:#51627c}.reply-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+header{border-bottom:1px solid #dbe3ec}footer{border-top:1px solid #dbe3ec}
+h1{font-size:21px;margin:0 0 4px}p{margin:5px 0;line-height:1.5}
+.small,#status{font-size:12px;color:#465772}
+#thread{overflow:auto;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.message{max-width:95%;background:white;border:1px solid #dbe3ec;border-radius:12px;padding:11px 13px}
+.message.user{align-self:flex-end;background:#e2ecff;border-color:#ceddff}
+.message p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.message .source{font-size:12px;color:#51627c;margin-top:7px}
+.ideas{display:flex;flex-wrap:wrap;gap:8px}
+button,textarea{font:inherit}
+button{cursor:pointer;color:#18336a;background:#fff;border:1px solid #b7c6dc;border-radius:7px;padding:7px 10px}
+button:hover{background:#edf3ff}
+button:disabled{cursor:default;opacity:.55}
+button:focus-visible,textarea:focus-visible{outline:2px solid #1d62c2;outline-offset:2px}
+form{display:flex;gap:8px;align-items:flex-end}
+textarea{min-height:52px;max-height:140px;resize:vertical;width:100%;padding:8px;border:1px solid #aebdd0;border-radius:7px;color:#152033}
+form button{background:#174c9a;color:white;border:1px solid #174c9a}
+form button:hover{background:#123d79}
+details{margin:8px 0 0;font-size:13px}
+summary{cursor:pointer;font-weight:600}
+#jobs p{font-size:12px}
+.job-actions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+</style>
+<script src="/chat.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="heading"><h1>Market Lab Chat</h1><button type="button" id="new-chat">New chat</button></div>
+    <p id="status" role="status">Checking OpenAI connection settings…</p>
+    <details>
+      <summary>Platform jobs</summary>
+      <div id="job-actions" class="job-actions"></div>
+      <div id="jobs" aria-live="polite"></div>
+    </details>
+  </header>
+  <div id="thread" role="log" aria-label="Chat messages">
+    <p>Ask about Upstox quotes, intraday setups, backtest results, or platform jobs.</p>
+    <div class="ideas" id="ideas">
+      <button type="button" data-prompt="Compare PCR at 2% and 3% across the calendar windows and the earlier holdout.">Compare PCR windows</button>
+      <button type="button" data-prompt="What is the latest NIFTY quote, and when was it last updated?">Check NIFTY</button>
+      <button type="button" data-prompt="What is the latest NIFTY options-chain PCR for the nearest expiry? Include the Upstox timestamp and open interest.">Check intraday PCR</button>
+      <button type="button" data-prompt="Compare the current NIFTY and SENSEX intraday setups. Include the exact levels only if a setup qualifies.">Compare live setups</button>
+      <button type="button" data-prompt="What jobs can you run and are any already running?">Check platform jobs</button>
+    </div>
+  </div>
+  <footer>
+    <form id="compose">
+      <textarea id="question" aria-label="Your message" placeholder="Ask about Market Lab…" maxlength="5000" required></textarea>
+      <button id="send" type="submit" disabled>Send</button>
+    </form>
+    <p class="small">Messages and relevant Market Lab data are sent to OpenAI when you ask a question.</p>
+  </footer>
+</main>
+</body>
+</html>

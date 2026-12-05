@@ -82,7 +82,7 @@ def trades_for(sym, strat=None, exit_mode=None, nifty=None):
             if r > 0:
                 out.append({"side": 1, "t_in": int(ts[i]) + 86400, "p_in": round(float(e), 2), "stop": round(float(stop[i]), 2),
                             "target": round(float(e + 3 * r), 2) if exit_mode == "rr3_40" else round(float(e + 2 * r), 2) if exit_mode == "rr2_20" else None,
-                            "status": "SIGNAL", "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1)})
+                            "status": "SIGNAL", "bar_date": str(f["date"][i]), "mkt_up": bool(f["mkt_up"][i]), "rs63": round(float(f["rs63"][i]), 1)})
             continue
         ie = i + 1
         e = f["o"][ie]
@@ -105,7 +105,7 @@ def trades_for(sym, strat=None, exit_mode=None, nifty=None):
     state = setup_state(f) if strat == CAND["strat"] else None
     if state is not None and out and out[-1]["status"] in ("SIGNAL", "OPEN"):
         state = {**state, "state": out[-1]["status"], **{k: out[-1][k] for k in ("p_in", "stop", "target")}}
-    return {"sym": sym, "tf": "1d", "state": state, "days_held": [x["days"] for x in closed], "strat": strat, "exit": exit_mode, "exit_name": EXIT_NAMES[exit_mode], "swing": True,
+    return {"sym": sym, "tf": "1d", "bar_date": str(f["date"][-1]), "state": state, "days_held": [x["days"] for x in closed], "strat": strat, "exit": exit_mode, "exit_name": EXIT_NAMES[exit_mode], "swing": True,
             "candidate": strat == CAND["strat"] and exit_mode == CAND["exit"], "cost_pct": round(S.COST * 100, 3), "trades": out,
             "summary": {"n": len(rs), "win": round(100 * np.mean([x > 0 for x in rs]), 1) if rs else None,
                         "avgR": round(float(np.mean(rs)), 3) if rs else None, "totR": round(float(np.sum(rs)), 1) if rs else 0,
@@ -132,7 +132,7 @@ def scan(log=print):
                 recent.append({**t, "sym": s})
         st = r.get("state") or {}
         if st.get("state") == "FORMING":
-            forming.append({**st, "sym": s})
+            forming.append({**st, "sym": s, "bar_date": r["bar_date"]})
     n = nifty.dropna()
     up = bool(n.c.iloc[-1] > n.sma200.iloc[-1])
     STATE["live"] = {"time": int(time.time()), "nifty": round(float(n.c.iloc[-1]), 1), "nifty_200": round(float(n.sma200.iloc[-1]), 1),

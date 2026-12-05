@@ -219,7 +219,7 @@ STRATS = {
 EXITS = ["trail3", "ema20", "rr2_20", "rr3_40", "time5", "time10", "mr5"]
 
 
-def follow(f, ie, stop, mode):
+def follow(f, ie, stop, mode, *, max_days=None):
     """Long from day ie's open. Returns (exit day, exit price, days)."""
     o, h, l, c, atr = f["o"], f["h"], f["l"], f["c"], f["atr"]
     e = o[ie]
@@ -227,6 +227,8 @@ def follow(f, ie, stop, mode):
     n = f["n"]
     tgt = {"rr2_20": e + 2 * r, "rr3_40": e + 3 * r}.get(mode)
     maxd = {"rr2_20": 20, "rr3_40": 40, "time5": 5, "time10": 10, "mr5": 10, "trail3": 120, "ema20": 120}[mode]
+    if max_days is not None:
+        maxd = min(maxd, max_days)
     st, peak = stop, e
     for j in range(ie, min(n, ie + maxd)):
         if j > ie and o[j] <= st:

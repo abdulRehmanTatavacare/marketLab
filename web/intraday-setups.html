@@ -1,0 +1,1017 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Intraday setups</title>
+<style>
+:root{display:block;color:#142223;font:14px system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:32px 20px}
+h1{font-size:clamp(25px,4vw,37px);letter-spacing:-.045em;margin:0}h2{margin:0;font-size:21px}
+p{line-height:1.5;margin:7px 0}header{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+[role=tablist]{display:flex;gap:4px;border:1px solid #bfcac7;border-radius:12px;padding:4px;background:#e7eeeb}
+button{font:inherit;cursor:pointer;color:#263c35;border:0;background:transparent;border-radius:8px;padding:8px 15px;font-weight:650}
+button[aria-selected=true]{background:#164c40;color:white}button:focus-visible{outline:2px solid #278675;outline-offset:2px}
+[role=tabpanel]{border:1px solid #c6d1cc;border-radius:18px;background:#fff;overflow:hidden}
+.summary{padding:18px 20px;border-bottom:1px solid #dfe7e3}.summary p{color:#415953}
+#setup-bias{display:inline-block;border-radius:6px;background:#e6eeeb;padding:4px 8px;color:#294a41;font-weight:750}
+#setup-bias[data-bias=Bullish]{background:#daefe1;color:#155c39}#setup-bias[data-bias=Bearish]{background:#f5e3df;color:#8a3025}
+#setup-details{padding:18px 20px}dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px;margin:16px 0}
+dl div{background:#eff4f2;border-radius:10px;padding:12px}dt{font-size:12px;color:#445b53}dd{margin:4px 0 0;font-size:17px;font-variant-numeric:tabular-nums;font-weight:720}
+table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:9px 3px;border-bottom:1px solid #e1e9e5;font-variant-numeric:tabular-nums}
+small{color:#476059}details{margin-top:12px;color:#415953}summary{cursor:pointer}
+.replay{margin-top:22px;padding:18px 20px;background:#fff;border:1px solid #c6d1cc;border-radius:18px}
+.replay header{align-items:center;margin-bottom:4px}.replay canvas{width:100%;height:170px;display:block;margin-top:10px}
+.replay select{font:inherit;color:#263c35;background:white;border:1px solid #bfcac7;border-radius:7px;padding:6px}
+.replay table th,.replay table td{padding:8px}.replay .table-wrap{overflow:auto}
+.replay .adx-result{min-width:135px}.adx-result small{display:block;margin-top:3px;white-space:nowrap}.replay .loss{color:#9a382d}.replay .profit{color:#166646}
+.session-controls,.session-timeline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.session-controls label{display:flex;align-items:center;gap:5px}
+.session-controls input{font:inherit;color:#263c35;border:1px solid #bfcac7;border-radius:7px;padding:6px}
+.session-timeline{margin-top:12px}.session-timeline input{flex:1;min-width:120px;accent-color:#164c40}
+.session-timeline output{min-width:80px;font-variant-numeric:tabular-nums}
+.session-primary{background:#164c40;color:white}.session-controls button:not(.session-primary),.session-timeline button:not(.session-primary){background:#eff4f2}
+#setup-session-plan{padding:12px;border-radius:10px;background:#eff4f2}
+</style></head><body>
+<main>
+  <header>
+    <div><h1>Intraday options setups</h1><p>Paper trade plans from Upstox quotes and completed five-minute candles.</p></div>
+    <div role="tablist" aria-label="Index">
+      <button type="button" id="setup-nifty" role="tab" aria-selected="true" aria-controls="setup-panel">NIFTY</button>
+      <button type="button" id="setup-sensex" role="tab" aria-selected="false" aria-controls="setup-panel" tabindex="-1">SENSEX</button>
+    </div>
+  </header>
+  <div class="session-controls" style="margin-bottom:12px">
+    <label>Live and session replay strategy
+      <select id="setup-strategy"><option value="opening-range">Opening-range breakout</option><option value="dow">Dow momentum breakout</option><option value="dow-pullback">Dow momentum pullback</option></select>
+    </label>
+  </div>
+  <section id="setup-panel" role="tabpanel" aria-labelledby="setup-nifty">
+    <div class="summary">
+      <span id="setup-bias">Waiting for data</span>
+      <p id="setup-note" role="status"></p><small id="setup-freshness"></small>
+    </div>
+    <div id="setup-details" hidden>
+      <h2 id="setup-contract"></h2><small id="setup-quote"></small>
+      <dl>
+        <div><dt>Maximum entry</dt><dd id="setup-entry"></dd></div>
+        <div><dt>Stop-loss trigger</dt><dd id="setup-stop"></dd></div>
+        <div><dt>Estimated loss at stop per lot</dt><dd id="setup-risk"></dd></div>
+        <div><dt>Lot size</dt><dd id="setup-lot"></dd></div>
+      </dl>
+      <table aria-label="Profit targets"><thead><tr><th>Target</th><th>Bid premium</th><th>Est. net reward per lot</th><th>Risk : reward</th></tr></thead>
+        <tbody id="setup-targets"></tbody></table>
+      <p><small>Targets are fixed risk multiples. Reward assumes a full-lot exit at each level. Costs include estimated brokerage, taxes, and slippage. A gap through the stop can increase losses.</small></p>
+    </div>
+  </section>
+  <details><summary>Setup rules</summary><p>Direction requires a completed five-minute close beyond the first 15 minutes’ range and aligned 9/21 EMAs. The scanner checks near-the-money strikes for recent trades, quoted depth, spreads, volume, and open interest. It uses a 20% premium stop and takes fresh readings every 15 seconds during the session. Entries stop at 15:00 IST. The paper plan assumes an exit by 15:20 IST.</p>
+    <p>Dow momentum uses confirmed higher highs and higher lows for calls, or lower highs and lower lows for puts. Breakout entries require a strong five-minute close through the last swing. Pullback entries require a one-minute continuation close after a pullback in confirmed five-minute structure. The Dow variants model a 12% premium stop and a 25-minute maximum hold, with a minimum modeled 2:1 reward-to-risk at T1 after costs.</p>
+  </details>
+  <section class="replay" aria-labelledby="forward-paper-title">
+    <header><div><h2 id="forward-paper-title">NIFTY morning + ADX 25 · Forward paper test</h2>
+    <p id="setup-forward-paper-status" role="status">Loading paper test…</p></div></header>
+    <p>A single 30-session trial with a 15-minute opening range, morning entries before 11:30 IST, one lot, and T1 exits.</p>
+    <dl>
+      <div><dt>Net P&amp;L after costs</dt><dd id="setup-forward-paper-net">—</dd></div>
+      <div><dt>Max realized drawdown</dt><dd id="setup-forward-paper-dd">—</dd></div>
+      <div><dt>Days with 5–10 trades</dt><dd id="setup-forward-paper-frequency">—</dd></div>
+      <div><dt>Closed trades</dt><dd id="setup-forward-paper-trades">—</dd></div>
+      <div><dt>Drawdown stop</dt><dd id="setup-forward-paper-limit">—</dd></div>
+    </dl>
+    <p><small>Paper fills use observed Upstox bid/ask quotes with fees and slippage. The drawdown stop uses realized P&amp;L after each exit and can be exceeded by an individual loss. Missed or partial sessions count toward the 30-session window and are shown in coverage.</small></p>
+    <details><summary>Session ledger</summary>
+      <div class="table-wrap"><table aria-label="NIFTY live paper test sessions">
+        <thead><tr><th>Date</th><th>Status</th><th>Scans</th><th>Closed trades</th><th>Net P&amp;L</th></tr></thead>
+        <tbody id="setup-forward-paper-rows"></tbody>
+      </table></div>
+    </details>
+  </section>
+  <section class="replay" aria-labelledby="shorter-range-holdout-title">
+    <header><div><h2 id="shorter-range-holdout-title">Shorter opening ranges · Fresh holdout</h2>
+    <p id="setup-shorter-range-status" role="status">Loading holdout…</p></div></header>
+    <div id="setup-shorter-range-results" hidden>
+      <div class="table-wrap"><table aria-label="Shorter opening ranges on the fresh holdout">
+        <thead><tr><th scope="col">Index</th><th scope="col">Opening range</th><th scope="col">Net P&amp;L</th>
+        <th scope="col">Max drawdown at session close</th><th scope="col">Closed trades</th>
+        <th scope="col">Days with 5–10 trades</th></tr></thead>
+        <tbody id="setup-shorter-range-rows"></tbody>
+      </table></div>
+      <p><small>Both runs use the same entry window (09:35 until before 15:00 IST), EMA filter, Upstox option candles, one historical lot, T1 exit, fees and slippage.</small></p>
+    </div>
+  </section>
+  <section class="replay" aria-labelledby="index-time-holdout-title">
+    <header><div><h2 id="index-time-holdout-title">Index-specific filters · Fresh holdout</h2>
+    <p id="setup-index-time-status" role="status">Loading holdout…</p></div></header>
+    <div id="setup-index-time-results" hidden>
+      <div class="table-wrap"><table aria-label="Fresh index-specific time filter results">
+        <thead><tr><th>Index</th><th>Entries (IST)</th><th>Net P&amp;L</th><th>Max drawdown at session close</th><th>Closed trades</th><th>Days with 5–10 trades</th></tr></thead>
+        <tbody id="setup-index-time-rows"></tbody>
+      </table></div>
+      <div id="setup-index-time-diagnosis"></div>
+      <p><small>All runs use the 15-minute opening range, one historical lot, actual Upstox option candles, T1 exits, and the same fees and slippage.</small></p>
+    </div>
+  </section>
+  <section class="replay" aria-labelledby="opening-time-holdout-title">
+    <header><div><h2 id="opening-time-holdout-title">15-minute opening range · Time-filter holdout</h2>
+    <p id="setup-opening-time-status" role="status">Loading fresh holdout…</p></div></header>
+    <div id="setup-opening-time-results" hidden>
+      <div class="table-wrap"><table aria-label="Fresh opening-range time-filter comparison">
+        <thead><tr><th>Index</th><th>Entries (IST)</th><th>Net P&amp;L</th><th>Max drawdown at session close</th><th>Closed trades</th><th>Days with 5–10 trades</th></tr></thead>
+        <tbody id="setup-opening-time-rows"></tbody>
+      </table></div>
+      <div id="setup-opening-time-diagnosis"></div>
+      <p><small>One historical lot, actual Upstox option candles, T1 exits and the existing fees and slippage. The selected hours apply to new entries. The ADX gate uses completed 15-minute candles with directional movement aligned to the trade.</small></p>
+    </div>
+  </section>
+  <section class="replay" aria-labelledby="opening-morning-title">
+    <header><div><h2 id="opening-morning-title">15-minute opening range · Morning filter</h2>
+    <p id="setup-opening-morning-status" role="status">Loading morning comparison…</p></div></header>
+    <div id="setup-opening-morning-results" hidden>
+      <div class="table-wrap"><table aria-label="Opening range morning filter results">
+        <thead><tr><th>Index</th><th>Entries</th><th>Net P&amp;L</th><th>Max drawdown at session close</th><th>Closed trades</th><th>Days with 5–10 trades</th></tr></thead>
+        <tbody id="setup-opening-morning-rows"></tbody>
+      </table></div>
+      <details open><summary>Why the holdout lost money</summary>
+        <div class="table-wrap"><table aria-label="Opening range holdout loss breakdown">
+          <thead><tr><th>Index</th><th>Range</th><th>Stop exits</th><th>Target exits</th><th>Timed exits</th><th>Before 11:30</th><th>Later entries</th><th>Before costs</th><th>Fees &amp; slippage</th></tr></thead>
+          <tbody id="setup-opening-morning-diagnosis"></tbody>
+        </table></div>
+      </details>
+      <p><small>The morning filter applies to entries only. All trades use the same Upstox option candles, historical lots, T1 exits, fees and slippage.</small></p>
+    </div>
+  </section>
+  <section class="replay" aria-labelledby="opening-holdout-title">
+    <header><div><h2 id="opening-holdout-title">Opening-range entries · Matched holdout</h2>
+    <p id="setup-opening-holdout-status" role="status">Loading holdout…</p></div></header>
+    <div id="setup-opening-holdout-results" hidden>
+      <div class="table-wrap"><table aria-label="Opening-range holdout results">
+        <thead><tr><th scope="col">Index</th><th scope="col">Entry rule</th><th scope="col">Net P&amp;L</th>
+        <th scope="col">Max drawdown at session close</th><th scope="col">Closed trades</th>
+        <th scope="col">Days with 5–10 trades</th></tr></thead>
+        <tbody id="setup-opening-holdout-rows"></tbody>
+      </table></div>
+      <p id="setup-opening-range-lengths" role="status"></p>
+      <p id="setup-opening-holdout-retest" hidden><small>The retest waits for a separate five-minute breakout close, then the first touch of the opening-range boundary and a close back outside it with the original EMA alignment.</small></p>
+      <p><small>One historical lot, T1 full-lot exit, Upstox index and option candles, and the existing fees and slippage. Each index starts with ₹5,00,000 in simulated equity.</small></p>
+    </div>
+  </section>
+  <section class="replay" aria-labelledby="dow-test-title">
+    <header><div><h2 id="dow-test-title">Dow momentum · 30-session test</h2>
+    <p id="setup-dow-status" role="status">Loading strategy comparison…</p></div></header>
+    <div class="table-wrap"><table aria-label="NIFTY and SENSEX scalping strategy comparison">
+      <thead><tr><th>Index</th><th>Strategy</th><th>Net P&amp;L</th><th>Closing-equity drawdown</th><th>Trades</th><th>Trades / day</th><th>Days with 5–10 trades</th></tr></thead>
+      <tbody id="setup-dow-results"></tbody>
+    </table></div>
+    <p id="setup-dow-cadence"></p>
+    <p><small>One historical lot per trade, 2R exit target, Upstox index and option candles, and the existing fees and slippage. Drawdown uses session-close equity. The scanner reports trade frequency without requiring a daily minimum.</small></p>
+  </section>
+  <section class="replay" aria-labelledby="session-title">
+    <header>
+      <div><h2 id="session-title">Session playback</h2><p id="setup-session-status" role="status">Loading the latest completed session…</p></div>
+      <form class="session-controls" id="setup-session-form">
+        <label>Date <input type="date" id="setup-session-date"></label>
+        <label>Exit target <select id="setup-session-target"><option>T1</option><option selected>T2</option><option>T3</option></select></label>
+        <button type="submit" class="session-primary">Load date</button>
+        <button type="button" id="setup-session-latest">Latest session</button>
+      </form>
+    </header>
+    <div id="setup-session-results" hidden>
+      <div class="session-timeline">
+        <button type="button" class="session-primary" id="setup-session-play">Play</button>
+        <button type="button" id="setup-session-end">Jump to close</button>
+        <input type="range" min="0" max="375" value="0" id="setup-session-slider" aria-label="Session time">
+        <output id="setup-session-clock" for="setup-session-slider"></output>
+      </div>
+      <dl>
+        <div><dt>Index close</dt><dd id="setup-session-spot"></dd></div>
+        <div><dt>Bias</dt><dd id="setup-session-bias"></dd></div>
+        <div><dt>Realized net P&amp;L</dt><dd id="setup-session-net"></dd></div>
+        <div><dt>Trades closed</dt><dd id="setup-session-count"></dd></div>
+      </dl>
+      <p id="setup-session-note"></p>
+      <p id="setup-session-plan" hidden></p>
+      <div class="table-wrap"><table aria-label="Simulated trades"><thead><tr><th>Entry (IST)</th><th>Contract</th><th>Lot</th><th>Entry fill</th><th>Stop</th><th>Target</th><th>Exit (IST)</th><th>Result</th><th>Net P&amp;L</th></tr></thead><tbody id="setup-session-trades"></tbody></table></div>
+      <p><small id="setup-session-coverage"></small></p>
+    </div>
+  </section>
+  <section class="replay" aria-labelledby="dow-time-title">
+    <header><div><h2 id="dow-time-title">Dow pullback · Morning entry filter</h2>
+    <p id="setup-dow-time-status" role="status">Loading morning filter results…</p></div></header>
+    <div id="setup-dow-time-results" hidden>
+      <div class="table-wrap"><table aria-label="Morning Dow pullback vs opening-range baseline">
+        <thead><tr><th scope="col">Index</th><th scope="col">Strategy</th><th scope="col">Net P&amp;L</th>
+        <th scope="col">Max drawdown at session close</th><th scope="col">Closed trades</th><th scope="col">Days with 5–10 trades</th></tr></thead>
+        <tbody id="setup-dow-time-rows"></tbody>
+      </table></div>
+      <details open><summary>Why the unfiltered pullback lost money</summary>
+        <p>Each breakdown groups the original trades by entry time or exit reason. The morning comparison replays eligible entries from scratch.</p>
+        <div class="table-wrap"><table aria-label="Unfiltered Dow pullback loss breakdown">
+          <thead><tr><th scope="col">Index</th><th scope="col">Group</th><th scope="col">Trades</th><th scope="col">P&amp;L</th></tr></thead>
+          <tbody id="setup-dow-time-diagnosis"></tbody>
+        </table></div>
+      </details>
+      <p><small>One historical lot, T1 exit, same option candles and costs. The morning rule filters entry times only. This comparison uses the same development sample as the original test.</small></p>
+    </div>
+  </section>
+  <section class="replay" aria-labelledby="replay-title">
+    <header>
+      <div><h2 id="replay-title">30-session replay</h2><p id="setup-replay-window" role="status">Loading saved results…</p></div>
+      <label>Exit target <select id="setup-replay-target"><option>T1</option><option>T2</option><option>T3</option></select></label>
+    </header>
+    <div id="setup-replay-results" hidden>
+      <dl>
+        <div><dt>Net P&amp;L</dt><dd id="setup-replay-net"></dd></div>
+        <div><dt>Max drawdown at session close</dt><dd id="setup-replay-dd"></dd></div>
+        <div><dt>Closed trades</dt><dd id="setup-replay-trades"></dd></div>
+      </dl>
+      <canvas id="setup-replay-equity" role="img" aria-label="End-of-day equity curve; values in the table below"></canvas>
+      <p id="setup-replay-coverage"></p>
+      <details open><summary>Daily P&amp;L and closing equity</summary>
+        <div class="table-wrap"><table><thead><tr><th scope="col">Date (IST)</th><th scope="col">Trades</th><th scope="col">Net P&amp;L</th><th scope="col">Closing equity</th></tr></thead><tbody id="setup-replay-days"></tbody></table></div>
+      </details>
+      <details><summary>Replay assumptions</summary><p>Actual Upstox index and option candles. One historical lot per entry, one open trade per index per target scenario, and ₹5 lakh starting equity for each scenario. Fees are deducted at entry and exit. The model uses the last completed option candle for the entry limit, the next minute’s open for entry, and stop first when both levels are touched within a minute. Time exits use the first observed minute open at or after 15:20 IST, through 15:29. Candle volume and open interest approximate the live liquidity checks. Slippage is 0.5 premium points per side. Historical spreads and depth are unavailable. T1, T2, and T3 are separate full-lot exit simulations.</p></details>
+    </div>
+  </section>
+  <section class="replay" aria-labelledby="holdout-title">
+    <header><div><h2 id="holdout-title">T2 across 30-session windows</h2>
+      <p id="setup-holdout-status" role="status">Loading the earlier 30-session results…</p></div></header>
+    <div id="setup-holdout-results" hidden>
+      <div class="table-wrap"><table aria-label="T2 period comparison">
+        <thead><tr><th scope="col">Period</th><th scope="col">Sessions</th><th scope="col">Closed trades</th><th scope="col">Net P&amp;L</th><th scope="col">Max drawdown at close</th></tr></thead>
+        <tbody id="setup-holdout-periods"></tbody>
+      </table></div>
+      <details><summary>Compare daily T2 P&amp;L for the original run and first holdout</summary>
+        <p>Rows align by session number within each period.</p>
+        <div class="table-wrap"><table aria-label="T2 daily P&L by period">
+          <thead><tr><th scope="col">Session</th><th scope="col">Held-out date</th><th scope="col">Held-out net P&amp;L</th><th scope="col">Original date</th><th scope="col">Original net P&amp;L</th></tr></thead>
+          <tbody id="setup-holdout-daily"></tbody>
+        </table></div>
+      </details>
+    </div>
+  </section>
+  <section class="replay" aria-labelledby="fresh-adx-title">
+    <header><div><h2 id="fresh-adx-title">Fresh holdout · ADX and entry time</h2>
+      <p id="setup-fresh-status" role="status">Loading the holdout…</p></div></header>
+    <div id="setup-fresh-results" hidden>
+      <div class="table-wrap"><table aria-label="Fresh holdout results against unfiltered T2">
+        <thead><tr><th scope="col">T2 entry rule</th><th scope="col">Net P&amp;L</th><th scope="col">Max drawdown at close</th><th scope="col">Closed trades</th></tr></thead>
+        <tbody id="setup-fresh-rows"></tbody>
+      </table></div>
+      <p id="setup-fresh-diagnosis" hidden></p>
+      <p id="setup-fresh-timing" hidden></p>
+      <p><small>Each run starts at ₹5 lakh and uses one historical lot per trade. Upstox one-minute prices drive simulated fills with brokerage, date-specific exchange and statutory charges, and 0.5 points of slippage per side. Historical bid/ask and depth are unavailable.</small></p>
+    </div>
+  </section>
+  <section class="replay" aria-labelledby="regime-title">
+    <header><div><h2 id="regime-title">T2 market-regime test</h2>
+      <p id="setup-regime-status" role="status">Loading comparison…</p></div></header>
+    <div id="setup-regime-results" hidden>
+      <p>Each filter uses 14-period ADX on completed 15-minute index candles, with directional movement aligned to the trade. Each window starts at ₹5 lakh.</p>
+      <div class="table-wrap"><table aria-label="T2 regime-filter comparison">
+        <thead><tr id="setup-regime-head"></tr></thead>
+        <tbody id="setup-regime-windows"></tbody>
+      </table></div>
+      <p id="setup-regime-diagnosis"></p>
+      <p id="setup-regime-coverage" hidden></p>
+      <p><small>Drawdown uses session-close equity. Historical option candles support simulated fills and volume/open interest checks. Historical spreads and depth are unavailable.</small></p>
+    </div>
+  </section>
+</main>
+<script>
+const setupId = id => document.getElementById("setup-" + id);
+const tabs = [setupId("nifty"), setupId("sensex")];
+const rupees = new Intl.NumberFormat("en-IN", {style:"currency",currency:"INR"});
+const istTime = new Intl.DateTimeFormat("en-IN", {timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+let symbol = "NIFTY";
+let sequence = 0;
+let timer;
+let replay;
+let holdout;
+let earlierWindows = [];
+let regimeReport;
+let freshAdx;
+const replayTarget = setupId("replay-target");
+
+const setupStrategy = setupId("strategy");
+const strategyNames = Object.fromEntries(Array.from(setupStrategy.options, option => [option.value,option.textContent]));
+const sessionDate = setupId("session-date");
+const sessionTarget = setupId("session-target");
+const sessionSlider = setupId("session-slider");
+const sessionPlay = setupId("session-play");
+const localDate = new Intl.DateTimeFormat("en", {
+  timeZone:"Asia/Kolkata", year:"numeric", month:"2-digit", day:"2-digit"
+});
+const dateParts = Object.fromEntries(localDate.formatToParts(new Date()).map(part => [part.type, part.value]));
+sessionDate.max = [dateParts.year, dateParts.month, dateParts.day].join("-");
+let playback, playbackTimer, playbackRequest;
+let requestedDate = "";
+
+function stopPlayback() {
+  clearInterval(playbackTimer);
+  playbackTimer = undefined;
+  sessionPlay.textContent = Number(sessionSlider.value) === 375 ? "Replay" : "Play";
+}
+
+function sessionMinute(stamp) {
+  return Number(stamp.slice(11,13)) * 60 + Number(stamp.slice(14,16)) - 555;
+}
+
+function drawSession() {
+  const minute = Number(sessionSlider.value);
+  const clockMinutes = minute + 555;
+  const clock = String(Math.floor(clockMinutes / 60)).padStart(2,"0") + ":" + String(clockMinutes % 60).padStart(2,"0") + " IST";
+  setupId("session-clock").textContent = clock;
+  sessionSlider.setAttribute("aria-valuetext", clock);
+  const bar = playback.index_bars.findLast(item => sessionMinute(item.at) <= minute);
+  const frame = playback.frames.findLast(item => sessionMinute(item.at) <= minute);
+  const scanActive = minute >= 20 && minute < 345;
+  const freshScan = scanActive && frame && minute - sessionMinute(frame.at) < (playback.strategy === "dow-pullback" ? 1 : 5);
+  const entered = playback.trades.filter(trade => sessionMinute(trade.entry_at) <= minute);
+  const closed = entered.filter(trade => {
+    const atOpen = ["Timed exit","Stop at open"].includes(trade.reason);
+    return sessionMinute(trade.exit_at) + (atOpen ? 0 : 1) <= minute;
+  });
+  const pending = playback.frames.findLast(item => item.unresolved && sessionMinute(item.at) <= minute);
+  setupId("session-spot").textContent = bar ? bar.close.toLocaleString("en-IN") : "—";
+  setupId("session-bias").textContent = freshScan ? frame.bias : "—";
+  setupId("session-net").textContent = rupees.format(closed.reduce((net, trade) => net + trade.net, 0));
+  setupId("session-count").textContent = closed.length;
+  setupId("session-note").textContent = freshScan ? [frame.decision, frame.note].filter(Boolean).join(" · ")
+    : !scanActive ? (minute < 20 ? "Opening range is forming. Entries start at 09:35 IST." : "New entries ended at 15:00 IST.")
+    : "The index candle needed for this scan is unavailable.";
+  if (pending && minute === 375) setupId("session-note").textContent += " An entry has no verifiable exit candle and is excluded from realized P&L.";
+  const plan = freshScan ? frame.plan : null;
+  const panel = setupId("session-plan");
+  panel.hidden = !plan;
+  if (plan) {
+    panel.textContent = plan.contract + " · " + plan.lot_size + " units · Entry limit " + rupees.format(plan.entry)
+      + " · Stop " + rupees.format(plan.stop) + " · "
+      + plan.targets.map((level, i) => "T" + (i + 1) + " " + rupees.format(level.premium) + " (1:" + level.rr + ")").join(" · ");
+  }
+  const rows = entered.map(trade => {
+    const row = document.createElement("tr");
+    const done = closed.includes(trade);
+    for (const value of [
+      trade.entry_at.slice(11,16), trade.contract, trade.lot_size, rupees.format(trade.entry),
+      rupees.format(trade.stop), rupees.format(trade.target),
+      done ? trade.exit_at.slice(11,16) + " · " + rupees.format(trade.exit) : "—",
+      done ? trade.reason : "Open", done ? rupees.format(trade.net) : "—"
+    ]) row.insertCell().textContent = value;
+    if (done) row.lastElementChild.className = trade.net < 0 ? "loss" : "profit";
+    return row;
+  });
+  if (pending) {
+    const row = document.createElement("tr");
+    [pending.at.slice(11,16), pending.plan.contract, pending.plan.lot_size, "—",
+      rupees.format(pending.plan.stop), rupees.format(pending.plan.targets[["T1","T2","T3"].indexOf(playback.target)].premium),
+      "—", minute === 375 ? "Exit data unavailable" : "Open", "—"].forEach(value => row.insertCell().textContent = value);
+    rows.push(row);
+  }
+  if (!rows.length) {
+    const row = document.createElement("tr"), cell = row.insertCell();
+    cell.colSpan = 9;
+    cell.textContent = "No entries by this time.";
+    rows.push(row);
+  }
+  setupId("session-trades").replaceChildren(...rows);
+}
+
+async function loadSession() {
+  playbackRequest?.abort();
+  const request = new AbortController();
+  playbackRequest = request;
+  stopPlayback();
+  setupId("session-results").hidden = true;
+  const status = setupId("session-status");
+  status.textContent = "Loading " + symbol + " · " + (requestedDate || "latest completed session") + "…";
+  const query = new URLSearchParams({symbol, target:sessionTarget.value, strategy:setupStrategy.value});
+  if (requestedDate) query.set("date",requestedDate);
+  try {
+    const response = await fetch("/api/options/setups/session?" + query, {signal:request.signal});
+    const data = await response.json();
+    if (request.signal.aborted) return;
+    if (!response.ok) throw new Error(data.error);
+    playback = data;
+    sessionDate.value = data.date;
+    status.textContent = data.symbol + " · " + data.date + " · " + data.target + " · " + strategyNames[data.strategy] + " · Upstox historical candles";
+    const gaps = data.trades.reduce((total, trade) => total + trade.missing_option_minutes_while_open, 0);
+    setupId("session-coverage").textContent = "One-lot candle simulation with historical lot sizes, fees and slippage. Historical bid/ask spread and quote depth are unavailable."
+      + (data.missing_index_bars || gaps ? " Missing index bars: " + data.missing_index_bars + ". Missing option minutes during closed trades: " + gaps + "." : "");
+    sessionSlider.value = "0";
+    stopPlayback();
+    setupId("session-results").hidden = false;
+    drawSession();
+  } catch (error) {
+    if (!request.signal.aborted) status.textContent = error.message || "Unable to load the session.";
+  }
+}
+
+setupId("session-form").addEventListener("submit",event => {
+  event.preventDefault();
+  requestedDate = sessionDate.value;
+  loadSession();
+});
+setupId("session-latest").addEventListener("click",() => {
+  requestedDate = "";
+  loadSession();
+});
+sessionTarget.addEventListener("change",loadSession);
+sessionSlider.addEventListener("input",() => { stopPlayback(); drawSession(); });
+setupId("session-end").addEventListener("click",() => {
+  sessionSlider.value = "375";
+  stopPlayback();
+  drawSession();
+});
+sessionPlay.addEventListener("click",() => {
+  if (playbackTimer) return stopPlayback();
+  if (Number(sessionSlider.value) === 375) {
+    sessionSlider.value = "0";
+    drawSession();
+  }
+  sessionPlay.textContent = "Pause";
+  playbackTimer = setInterval(() => {
+    sessionSlider.value = String(Number(sessionSlider.value) + 1);
+    drawSession();
+    if (Number(sessionSlider.value) === 375) stopPlayback();
+  }, 125);
+});
+
+function drawReplay(values) {
+  const canvas = setupId("replay-equity");
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  if (!width || !height) return;
+  const scale = window.devicePixelRatio || 1;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(scale, scale);
+  const min = Math.min(...values), max = Math.max(...values);
+  const range = max - min || 1;
+  const left = 94, right = width - 10;
+  ctx.font = "12px system-ui";
+  for (const part of [0, .5, 1]) {
+    const y = 15 + (height - 30) * part;
+    ctx.fillStyle = "#415953";
+    ctx.fillText(rupees.format(max - (max - min) * part), 0, y + 3);
+    ctx.strokeStyle = "#dfe7e3";
+    ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
+  }
+  ctx.strokeStyle = "#23715c";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  values.forEach((value, i) => {
+    const x = left + (right - left) * i / Math.max(1, values.length - 1);
+    const y = max === min ? height / 2 : 15 + (height - 30) * (max - value) / range;
+    if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+}
+
+function showReplay() {
+  if (!replay) return;
+  const side = replay.results[symbol];
+  const data = side?.targets[replayTarget.value];
+  if (!data) return;
+  setupId("replay-results").hidden = false;
+  setupId("replay-window").textContent = symbol + " · " + replay.start + " to " + replay.end + " · " + replay.sessions + " sessions";
+  setupId("replay-net").textContent = rupees.format(data.net);
+  setupId("replay-dd").textContent = rupees.format(data.max_drawdown) + " (" + data.max_drawdown_pct.toFixed(2) + "%)";
+  setupId("replay-trades").textContent = data.closed_trades;
+  const exclusions = data.exclusions;
+  const missing = side.sessions.reduce((sum, day) => sum + (day.no_qualified_option || 0), 0);
+  const gaps = data.trades.filter(trade => trade.missing_option_minutes_while_open > 0).length;
+  setupId("replay-coverage").textContent =
+    (exclusions.entry_limit_missed || 0) + " entry limits missed · " + missing + " directional scans without a qualifying option · " +
+    (exclusions.missing_exit_candle || 0) + " positions without an observable exit · " + gaps + " closed trades with intervening candle gaps";
+  setupId("replay-days").replaceChildren(...data.daily.map(day => {
+    const row = document.createElement("tr");
+    for (const value of [day.date,day.trades,rupees.format(day.net),rupees.format(day.equity)]) row.insertCell().textContent = value;
+    row.cells[2].className = day.net < 0 ? "loss" : day.net > 0 ? "profit" : "";
+    return row;
+  }));
+  drawReplay([replay.initial_equity,...data.daily.map(day => day.equity)]);
+}
+
+function comparisonRow(values, pnlColumns) {
+  const row = document.createElement("tr");
+  values.forEach((value, index) => {
+    const cell = row.insertCell();
+    cell.textContent = pnlColumns.includes(index) && typeof value === "number" ? rupees.format(value) : value;
+    if (pnlColumns.includes(index) && typeof value === "number") cell.className = value < 0 ? "loss" : value > 0 ? "profit" : "";
+  });
+  return row;
+}
+
+function showHoldout() {
+  const earlier = holdout?.results[symbol]?.targets.T2;
+  const original = replay?.results[symbol]?.targets.T2;
+  if (!earlier || !original) return;
+  setupId("holdout-results").hidden = false;
+  const reports = [
+    ...earlierWindows.map(report => ["Earlier", report, report.results[symbol].targets.T2]),
+    ["Held-out", holdout, earlier], ["Original", replay, original]
+  ];
+  setupId("holdout-status").textContent = symbol + " · T2 (3R) · " + reports.length +
+    " non-overlapping windows · Each starts at ₹5 lakh with one historical lot per trade";
+  setupId("holdout-periods").replaceChildren(...reports.map(([label, report, result]) => comparisonRow([
+    label + " · " + report.start + " to " + report.end, report.sessions, result.closed_trades, result.net,
+    rupees.format(result.max_drawdown) + " (" + result.max_drawdown_pct.toFixed(2) + "%)"
+  ], [3])));
+  const count = Math.max(earlier.daily.length, original.daily.length);
+  setupId("holdout-daily").replaceChildren(...Array.from({length:count}, (_, i) => {
+    const before = earlier.daily[i], after = original.daily[i];
+    return comparisonRow([i + 1, before?.date ?? "—", before?.net ?? "—", after?.date ?? "—", after?.net ?? "—"], [2,4]);
+  }));
+}
+
+async function loadHoldout() {
+  try {
+    const response = await fetch("/api/options/setups/backtest?scope=holdout",{cache:"no-store"});
+    if (!response.ok) throw new Error();
+    holdout = await response.json();
+    showHoldout();
+  } catch {
+    setupId("holdout-status").textContent = "No saved T2 holdout is available.";
+  }
+}
+
+async function loadEarlierWindows() {
+  try {
+    const response = await fetch("/api/options/setups/backtest?scope=windows",{cache:"no-store"});
+    if (!response.ok) return;
+    const data = await response.json();
+    if (Array.isArray(data.windows)) earlierWindows = data.windows;
+    showHoldout();
+    showRegime();
+  } catch {}
+}
+
+function showRegime() {
+  if (!regimeReport) return;
+  setupId("regime-results").hidden = false;
+  setupId("regime-status").textContent = symbol + " · Same five windows and trading costs";
+  const drawdown = data => rupees.format(data.max_drawdown) + " (" + data.max_drawdown_pct.toFixed(2) + "%)";
+  const trades = earlierWindows.slice(0,3).flatMap(window => window.results[symbol].targets.T2.trades);
+  if (trades.length) {
+    const stops = trades.filter(trade => trade.reason.startsWith("Stop")).length;
+    const targets = trades.filter(trade => trade.reason === "Target").length;
+    const costs = trades.reduce((total, trade) => total + trade.fees + trade.slippage, 0);
+    const gross = trades.reduce((total, trade) => total + trade.net, costs);
+    setupId("regime-diagnosis").textContent = "First three baseline windows · " + stops + " stop exits and " +
+      targets + " T2 exits across " + trades.length + " trades · " + rupees.format(gross) +
+      " before " + rupees.format(costs) + " in fees and slippage.";
+  }
+  const thresholds = regimeReport.filter.thresholds ?? [regimeReport.filter.minimum_adx];
+  const flat = new Set(regimeReport.windows.flatMap(window => {
+    const index = window.results[symbol];
+    const variants = regimeReport.filter.thresholds ? Object.values(index) : [index];
+    return variants.flatMap(result => result.sessions
+      .filter(day => day.verified_flat_from_baseline).map(day => day.date));
+  }));
+  const coverage = setupId("regime-coverage");
+  coverage.hidden = flat.size === 0;
+  coverage.textContent = flat.size ? "Verified zero-trade sessions carried from the baseline while new index candles were unavailable: " +
+    [...flat].join(", ") + "." : "";
+  setupId("regime-head").replaceChildren(...["30-session window","Unfiltered",...thresholds.map(value => "ADX ≥ " + value)]
+    .map(title => {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = title;
+      return th;
+    }));
+  setupId("regime-windows").replaceChildren(...regimeReport.windows.map(window => {
+    const row = document.createElement("tr");
+    const period = document.createElement("th");
+    period.scope = "row";
+    period.textContent = window.start + " to " + window.end;
+    row.append(period);
+    const index = window.results[symbol];
+    const variants = regimeReport.filter.thresholds
+      ? thresholds.map(value => index[String(value)].targets.T2)
+      : [index.targets.T2];
+    for (const data of [window.baseline[symbol], ...variants]) {
+      const cell = row.insertCell();
+      cell.className = "adx-result";
+      const net = document.createElement("strong");
+      net.className = data.net < 0 ? "loss" : data.net > 0 ? "profit" : "";
+      net.textContent = rupees.format(data.net);
+      const dd = document.createElement("small");
+      dd.textContent = "Max DD " + drawdown(data);
+      const trades = document.createElement("small");
+      trades.textContent = data.closed_trades + " trades";
+      cell.append(net,dd,trades);
+    }
+    return row;
+  }));
+}
+
+async function loadRegime() {
+  try {
+    let response = await fetch("/api/options/setups/backtest?scope=adx",{cache:"no-store"});
+    if (response.status === 404) response = await fetch("/api/options/setups/backtest?scope=regime",{cache:"no-store"});
+    if (!response.ok) throw new Error();
+    regimeReport = await response.json();
+    showRegime();
+  } catch {
+    setupId("regime-status").textContent = "No saved regime comparison is available.";
+  }
+}
+
+function showFreshAdx() {
+  if (!freshAdx) return;
+  const index = freshAdx.results[symbol];
+  const baseline = index.baseline.targets.T2;
+  const filtered = index.filtered.targets.T2;
+  setupId("fresh-status").textContent = symbol + " · " + freshAdx.start + " to " + freshAdx.end +
+    " · " + freshAdx.sessions + " sessions before the original five windows";
+  setupId("fresh-results").hidden = false;
+  const cases = [["Unfiltered T2",baseline], ["ADX ≥ " + index.threshold,filtered]];
+  if (index.morning && index.combined) {
+    cases.push(["Morning entries",index.morning.targets.T2],
+               ["ADX ≥ " + index.threshold + " + morning entries",index.combined.targets.T2]);
+  }
+  setupId("fresh-rows").replaceChildren(...cases.map(([label,data]) => comparisonRow([label,data.net,
+    rupees.format(data.max_drawdown) + " (" + data.max_drawdown_pct.toFixed(2) + "%)",data.closed_trades], [1])));
+  if (index.diagnosis) {
+    const {exits, entries, costs, before_costs: gross} = index.diagnosis;
+    const exitsText = ["Stop","Target","Timed exit"].map(label => {
+      const row = exits[label] || {trades:0,net:0};
+      return label + " " + row.trades + " (" + rupees.format(row.net) + ")";
+    });
+    const diagnosis = setupId("fresh-diagnosis");
+    diagnosis.hidden = false;
+    diagnosis.textContent = "ADX exits · " + exitsText.join(" · ") + " · " + rupees.format(gross) +
+      " before " + rupees.format(costs) + " in fees and slippage.";
+    const early = entries.morning || {trades:0,net:0};
+    const later = entries.later || {trades:0,net:0};
+    const timing = setupId("fresh-timing");
+    timing.hidden = false;
+    timing.textContent = "ADX-only trades by entry time · Before 11:30 IST " + rupees.format(early.net) +
+      " (" + early.trades + " trades) · 11:30 onward " + rupees.format(later.net) +
+      " (" + later.trades + " trades). Morning variants allow entries from 09:35 through 11:25 IST. Exit rules stay the same.";
+  }
+}
+
+async function loadFreshAdx() {
+  try {
+    let response = await fetch("/api/options/setups/backtest?scope=fresh-time",{cache:"no-store"});
+    if (response.status === 404) response = await fetch("/api/options/setups/backtest?scope=fresh-adx",{cache:"no-store"});
+    if (!response.ok) throw new Error();
+    freshAdx = await response.json();
+    showFreshAdx();
+  } catch {
+    setupId("fresh-status").textContent = "No saved fresh ADX holdout is available.";
+  }
+}
+
+async function loadReplay() {
+  try {
+    const response = await fetch("/api/options/setups/backtest",{cache:"no-store"});
+    if (!response.ok) throw new Error();
+    replay = await response.json();
+    showReplay();
+    showHoldout();
+  } catch {
+    setupId("replay-window").textContent = "No saved replay is available.";
+  }
+}
+replayTarget.addEventListener("change",showReplay);
+window.addEventListener("resize",showReplay);
+loadReplay();
+loadHoldout();
+loadEarlierWindows();
+loadRegime();
+loadFreshAdx();
+function show(data) {
+  const badge = setupId("bias");
+  badge.dataset.bias = data.bias || "Neutral";
+  badge.textContent = data.status === "closed" ? "Market closed" : data.bias || "Unavailable";
+  setupId("note").textContent = data.note;
+  setupId("freshness").textContent = data.as_of ? "Upstox · Checked " + istTime.format(new Date(data.as_of)) + " IST" : "";
+  setupId("details").hidden = !data.setup;
+  if (!data.setup) return;
+  const s = data.setup;
+  setupId("contract").textContent = data.symbol + " " + s.strike + " " + s.type + " · " + s.expiry;
+  setupId("quote").textContent = "Bid " + rupees.format(s.bid) + " / Ask " + rupees.format(s.ask) + " · Spread " + s.spread_pct + "%";
+  for (const [id,value] of Object.entries({entry:rupees.format(s.entry),stop:rupees.format(s.stop),risk:rupees.format(s.risk_per_lot),lot:s.lot_size})) {
+    setupId(id).textContent = value;
+  }
+  setupId("targets").replaceChildren(...s.targets.map((target,index) => {
+    const row = document.createElement("tr");
+    for (const value of ["T" + (index + 1), rupees.format(target.premium), rupees.format(target.net_reward), "1 : " + target.rr.toFixed(2)]) {
+      row.insertCell().textContent = value;
+    }
+    return row;
+  }));
+}
+async function load() {
+  const id = ++sequence;
+  try {
+    const response = await fetch("/api/options/setups?" + new URLSearchParams({symbol,strategy:setupStrategy.value}),{cache:"no-store"});
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (id === sequence) show(data);
+  } catch {
+    if (id === sequence) show({status:"unavailable",note:"Unable to load the current setup.",setup:null});
+  } finally {
+    if (id === sequence) timer = setTimeout(load,15000);
+  }
+}
+async function loadShorterRangeHoldout() {
+  const status = setupId("shorter-range-status");
+  try {
+    const response = await fetch("/api/options/setups/backtest?scope=opening-range-length-holdout", {cache:"no-store"});
+    if (!response.ok) throw new Error("No completed shorter-range holdout is available.");
+    const data = await response.json();
+    status.textContent = data.start + " to " + data.end + " · " + data.sessions
+      + " matched sessions before the range-length comparison beginning " + data.before;
+    setupId("shorter-range-rows").replaceChildren(...Object.entries(data.results).flatMap(([symbol, variants]) =>
+      [15,data.selected[symbol]].map(minutes => {
+        const result = variants[minutes];
+        const days = result.daily.filter(day => day.trades >= 5 && day.trades <= 10).length;
+        const row = document.createElement("tr");
+        for (const value of [symbol,minutes + " min" + (minutes === 15 ? " · Baseline" : ""),
+          rupees.format(result.net),rupees.format(result.max_drawdown) + " (" + result.max_drawdown_pct.toFixed(2) + "%)",
+          result.closed_trades,days + " / " + data.sessions]) row.insertCell().textContent = value;
+        return row;
+      })));
+    setupId("shorter-range-results").hidden = false;
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+loadShorterRangeHoldout();
+
+async function loadForwardPaper() {
+  const status = setupId("forward-paper-status");
+  try {
+    const response = await fetch("/api/options/setups/forward-paper", {cache:"no-store"});
+    if (!response.ok) throw new Error("Paper test ledger unavailable.");
+    const data = await response.json();
+    const config = data.config;
+    status.textContent = data.status + (data.from
+      ? " · " + data.completed + " / " + config.sessions + " sessions elapsed · " + data.covered
+        + " fully observed" + (data.halt ? " · " + data.halt : "") : "");
+    const observed = data.closed_trades > 0 || data.days?.some(day => day.scans > 0);
+    setupId("forward-paper-net").textContent = observed ? rupees.format(data.net) : "—";
+    setupId("forward-paper-dd").textContent = observed ? rupees.format(data.drawdown) : "—";
+    setupId("forward-paper-trades").textContent = data.closed_trades ?? "—";
+    setupId("forward-paper-frequency").textContent = data.completed ? data.frequency_days + " / " + data.completed : "—";
+    setupId("forward-paper-limit").textContent = rupees.format(config.drawdown_limit) + " (2% of starting equity)";
+    setupId("forward-paper-rows").replaceChildren(...(data.days || []).map(item => {
+      const row = document.createElement("tr");
+      for (const value of [item.date,item.status,item.scans + " / 23",item.trades,rupees.format(item.net)])
+        row.insertCell().textContent = value;
+      return row;
+    }));
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+loadForwardPaper();
+setInterval(loadForwardPaper, 15000);
+
+async function loadOpeningTimeHoldout(fresh = false) {
+  const prefix = fresh ? "index-time" : "opening-time";
+  const status = setupId(prefix + "-status");
+  try {
+    const scope = fresh ? "index-time-adx30" : "opening-range-time-adx";
+    let response = await fetch("/api/options/setups/backtest?scope=" + scope, {cache:"no-store"});
+    if (response.status === 404) {
+      const fallback = fresh ? "index-time-holdout" : "opening-range-time-holdout";
+      response = await fetch("/api/options/setups/backtest?scope=" + fallback, {cache:"no-store"});
+    }
+    if (!response.ok) throw new Error("No completed time-filter holdout is available.");
+    const data = await response.json();
+    status.textContent = data.start + " to " + data.end + " · " + data.sessions + " matched sessions before " + data.before;
+    const windows = {NIFTY:"09:35 to before 11:30",SENSEX:"11:30 to before 15:00"};
+    if (fresh) windows.NIFTY += " · ADX ≥ 25";
+    setupId(prefix + "-rows").replaceChildren(...Object.entries(data.results).flatMap(([symbol, variants]) =>
+      [["baseline","All day (baseline)"],["filtered",windows[symbol]],
+        ...(variants.adx ? [["adx",windows[symbol] + " · ADX ≥ " + variants.threshold]] : []),
+        ...(variants.adx30 ? [["adx30","09:35 to before 11:30 · ADX ≥ 30"]] : [])
+      ].map(([key,label]) => {
+        const result = variants[key];
+        const row = document.createElement("tr");
+        for (const value of [symbol,label,rupees.format(result.net),rupees.format(result.max_drawdown)
+          + " (" + result.max_drawdown_pct.toFixed(2) + "%)",result.closed_trades,
+          result.daily.filter(day => day.trades >= 5 && day.trades <= 10).length + " / " + data.sessions]) {
+          row.insertCell().textContent = value;
+        }
+        return row;
+      })));
+    setupId(prefix + "-diagnosis").replaceChildren(...Object.entries(data.results).flatMap(([symbol, result]) => {
+      if (!result.diagnosis) return [];
+      const {exits, before_costs, costs} = result.diagnosis;
+      const para = document.createElement("p");
+      const reasons = Object.entries(exits).map(([reason,item]) =>
+        reason + " " + item.trades + " (" + rupees.format(item.net) + ")");
+      para.textContent = symbol + (fresh ? " ADX 25 exits · " : " time-only exits · ") + reasons.join(" · ")
+        + " · " + rupees.format(before_costs) + " before " + rupees.format(costs) + " in fees and slippage.";
+      return [para];
+    }));
+    setupId(prefix + "-results").hidden = false;
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+loadOpeningTimeHoldout();
+loadOpeningTimeHoldout(true);
+
+async function loadOpeningMorning() {
+  const status = setupId("opening-morning-status");
+  try {
+    const response = await fetch("/api/options/setups/backtest?scope=opening-range-morning", {cache:"no-store"});
+    if (!response.ok) throw new Error("The morning-filter report is unavailable.");
+    const data = await response.json();
+    status.textContent = data.start + " to " + data.end + " · " + data.sessions
+      + " matched sessions · " + data.entry_start + " to before " + data.entry_end_exclusive + " IST";
+    const row = values => {
+      const tr = document.createElement("tr");
+      for (const value of values) tr.insertCell().textContent = value;
+      return tr;
+    };
+    const group = item => item ? item.trades + " · " + rupees.format(item.net) : "—";
+    const results = [], diagnosis = [];
+    for (const [index, report] of Object.entries(data.results)) {
+      for (const [key, label] of [["baseline","All day"],["morning","Morning only"]]) {
+        const result = report[key];
+        results.push(row([index,label,rupees.format(result.net),
+          rupees.format(result.max_drawdown) + " (" + result.max_drawdown_pct.toFixed(2) + "%)",
+          result.closed_trades,result.daily.filter(day => day.trades >= 5 && day.trades <= 10).length
+          + " / " + data.sessions]));
+      }
+      for (const width of [15,data.selected[index]]) {
+        const detail = report.diagnosis[width];
+        diagnosis.push(row([index,width + " min",group(detail.exits.Stop),group(detail.exits.Target),
+          group(detail.exits["Timed exit"]),group(detail.entries.morning),group(detail.entries.later),
+          rupees.format(detail.before_costs),rupees.format(detail.costs)]));
+      }
+    }
+    setupId("opening-morning-rows").replaceChildren(...results);
+    setupId("opening-morning-diagnosis").replaceChildren(...diagnosis);
+    setupId("opening-morning-results").hidden = false;
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+loadOpeningMorning();
+
+
+async function loadOpeningHoldout() {
+  const status = setupId("opening-holdout-status");
+  try {
+    const [retestResponse, lengths] = await Promise.all([
+      fetch("/api/options/setups/backtest?scope=opening-range-retest", {cache:"no-store"}),
+      fetch("/api/options/setups/backtest?scope=opening-range-lengths", {cache:"no-store"})
+        .then(response => response.ok ? response.json() : null).catch(() => null)
+    ]);
+    let response = retestResponse;
+    const comparison = response.ok;
+    if (response.status === 404) {
+      response = await fetch("/api/options/setups/backtest?scope=opening-range-holdout", {cache:"no-store"});
+    }
+    if (!response.ok) throw new Error("The opening-range holdout report is unavailable.");
+    const data = await response.json();
+    status.textContent = data.start + " to " + data.end + " · " + data.sessions
+      + " matched sessions before the earliest prior setup test (" + data.before + ")";
+    const matchedLengths = lengths?.start === data.start && lengths?.end === data.end && lengths?.sessions === data.sessions;
+    setupId("opening-range-lengths").textContent = matchedLengths
+      ? "The 5-, 10- and 15-minute breakouts use the same 09:35–15:00 IST entry window and EMA filter."
+      : "The opening-range length comparison is unavailable for this holdout.";
+    setupId("opening-holdout-retest").hidden = !comparison;
+    setupId("opening-holdout-rows").replaceChildren(...Object.entries(data.results).flatMap(([symbol, result]) => {
+      const entries = [["15-minute breakout · Baseline",comparison ? result.baseline : result.targets.T1]];
+      if (matchedLengths) {
+        entries.push(["5-minute breakout",lengths.results[symbol]["5m"]],
+                     ["10-minute breakout",lengths.results[symbol]["10m"]]);
+      }
+      if (comparison) entries.push(["15-minute retest",result.retest]);
+      return entries.map(([label,target]) => {
+        const days = target.daily.filter(day => day.trades >= 5 && day.trades <= 10).length;
+        const row = document.createElement("tr");
+        for (const value of [symbol,label,rupees.format(target.net),rupees.format(target.max_drawdown)
+          + " (" + target.max_drawdown_pct.toFixed(2) + "%)",target.closed_trades,days + " / " + data.sessions]) {
+          row.insertCell().textContent = value;
+        }
+        return row;
+      });
+    }));
+    setupId("opening-holdout-results").hidden = false;
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+loadOpeningHoldout();
+
+async function loadDowTest() {
+  const status = setupId("dow-status");
+  try {
+    const response = await fetch("/api/options/setups/backtest?scope=dow",{cache:"no-store"});
+    if (!response.ok) throw new Error("No completed Dow momentum backtest is available yet.");
+    const data = await response.json();
+    status.textContent = data.start + " to " + data.end + " · " + data.sessions + " common completed sessions";
+    const rows = Object.entries(data.results).flatMap(([index, strategies]) =>
+      Object.entries(strategies).map(([name, result]) => {
+        const row = document.createElement("tr");
+        const activeDays = result.daily.filter(day => day.trades >= 5 && day.trades <= 10).length;
+        for (const value of [
+          index, strategyNames[name], rupees.format(result.net),
+          rupees.format(result.max_drawdown) + " (" + result.max_drawdown_pct.toFixed(2) + "%)",
+          result.closed_trades, (result.closed_trades / data.sessions).toFixed(2), activeDays + " / " + data.sessions
+        ]) row.insertCell().textContent = value;
+        return row;
+      })
+    );
+    setupId("dow-results").replaceChildren(...rows);
+    const pair = Object.values(data.results).map(strategies => strategies["dow-pullback"]).filter(Boolean);
+    if (pair.length === 2) {
+      const counts = new Map();
+      for (const result of pair) {
+        for (const row of result.daily) counts.set(row.date, (counts.get(row.date) || 0) + row.trades);
+      }
+      const qualifying = [...counts.values()].filter(count => count >= 5 && count <= 10).length;
+      const average = pair.reduce((sum,row) => sum + row.closed_trades,0) / data.sessions;
+      setupId("dow-cadence").textContent = "Across the independent index runs, Dow pullback averaged "
+        + average.toFixed(1) + " trades per day and produced 5–10 trades on " + qualifying + " of "
+        + data.sessions + " sessions. Signals on the two indices can overlap.";
+    }
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+async function loadDowTimeFilter() {
+  const status = setupId("dow-time-status");
+  try {
+    const response = await fetch("/api/options/setups/backtest?scope=dow-time", {cache:"no-store"});
+    if (!response.ok) throw new Error("The morning-filter report is unavailable.");
+    const data = await response.json();
+    const {start, end_exclusive:end} = data.entry_window;
+    status.textContent = data.start + " to " + data.end + " · " + data.sessions
+      + " matched sessions · " + start + " to before " + end + " IST";
+    const tableRow = values => {
+      const row = document.createElement("tr");
+      for (const value of values) row.insertCell().textContent = value;
+      return row;
+    };
+    const strategies = [["baseline","Opening-range baseline"],["unfiltered","Dow pullback · All day"],
+      ["morning","Dow pullback · Morning"]];
+    const results = [], diagnosis = [];
+    for (const [symbol, report] of Object.entries(data.results)) {
+      for (const [key,label] of strategies) {
+        const row = report[key];
+        const days = row.daily.filter(day => day.trades >= 5 && day.trades <= 10).length;
+        results.push(tableRow([symbol,label,rupees.format(row.net),rupees.format(row.max_drawdown)
+          + " (" + row.max_drawdown_pct.toFixed(2) + "%)",row.closed_trades,days + " / " + data.sessions]));
+      }
+      for (const [label,row] of [
+        ["Entry before " + end,report.diagnosis.entries.morning],
+        ["Entry at or after " + end,report.diagnosis.entries.later],
+        ...Object.entries(report.diagnosis.exits),
+        ["Before fees and slippage",{trades:report.unfiltered.closed_trades,net:report.diagnosis.before_costs}],
+        ["Fees and slippage",{trades:report.unfiltered.closed_trades,net:-report.diagnosis.costs}]
+      ]) diagnosis.push(tableRow([symbol,label,row?.trades ?? 0,rupees.format(row?.net ?? 0)]));
+    }
+    setupId("dow-time-rows").replaceChildren(...results);
+    setupId("dow-time-diagnosis").replaceChildren(...diagnosis);
+    setupId("dow-time-results").hidden = false;
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+loadDowTimeFilter();
+
+setupStrategy.addEventListener("change",() => {
+  clearTimeout(timer);
+  show({status:"waiting",note:"Checking " + strategyNames[setupStrategy.value] + "…",setup:null});
+  load();
+  loadSession();
+});
+loadDowTest();
+
+function select(tab) {
+  symbol = tab.textContent;
+  for (const item of tabs) {
+    item.setAttribute("aria-selected",String(item === tab));
+    item.tabIndex = item === tab ? 0 : -1;
+  }
+  setupId("panel").setAttribute("aria-labelledby",tab.id);
+  showReplay();
+  showHoldout();
+  showRegime();
+  showFreshAdx();
+  loadSession();
+  show({status:"waiting",note:"Checking " + symbol + "…",setup:null});
+  clearTimeout(timer);
+  load();
+}
+for (const tab of tabs) {
+  tab.addEventListener("click",() => select(tab));
+  tab.addEventListener("keydown",event => {
+    if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
+    event.preventDefault();
+    const target = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs[1] : tabs.find(item => item !== tab);
+    target.focus();
+    select(target);
+  });
+}
+load();
+loadSession();
+</script></body></html>

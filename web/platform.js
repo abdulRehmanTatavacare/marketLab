@@ -1,0 +1,237 @@
+"use strict";
+
+const modules = {
+  "smart-host": "/smart.html",
+  "personal-host": "/personal.html",
+  "gap-host": "/gap-backtest.html",
+  "sector-host": "/sector.html",
+  "lab-host": "/lab.html",
+  "setups-host": "/intraday-setups.html",
+  "chain-host": "/option-chain.html",
+  "options-host": "/options.html",
+  "events-host": "/market-events.html",
+  "dividends-host": "/dividends.html",
+  "long-term-host": "/long-term.html"
+};
+const deepLinks = {
+  sectormap: "sector-host",
+  "holdout-title": "setups-host",
+  "regime-title": "setups-host",
+  "fresh-adx-title": "setups-host",
+  "replay-title": "setups-host",
+  "opening-holdout-title": "setups-host",
+  "shorter-range-holdout-title": "setups-host",
+  "opening-morning-title": "setups-host",
+  "opening-time-holdout-title": "setups-host",
+  "index-time-holdout-title": "setups-host",
+  "forward-paper-title": "setups-host",
+  "pcr-holdout": "options-host",
+  "pcr-windows": "options-host",
+  comparison: "options-host"
+};
+const mounted = new Map();
+const nav = [...document.querySelectorAll(".platform-nav a")];
+let selected = "";
+const overview = document.getElementById("market-overview");
+
+function moduleFor(hash) {
+  const id = hash.slice(1);
+  if (id.startsWith("/")) return "sector-host";
+  return Object.hasOwn(modules, id) ? id : deepLinks[id] || "smart-host";
+}
+
+function mount(id) {
+  if (mounted.has(id)) return mounted.get(id);
+  const host = document.getElementById(id);
+  const loading = document.createElement("p");
+  loading.className = "module-message";
+  loading.setAttribute("role", "status");
+  loading.textContent = "Loading module…";
+  host.replaceChildren(loading);
+
+  const task = (async () => {
+    const response = await fetch(modules[id], {cache: "no-store"});
+    if (!response.ok) throw new Error("Module unavailable.");
+    const page = new DOMParser().parseFromString(await response.text(), "text/html");
+    const css = [...page.querySelectorAll("style")].map(style => style.textContent).join("\n")
+      .replace(/:root/g, ":host").replace(/html,body\{/g, ":host{display:block;");
+    const code = [...page.querySelectorAll("script:not([src])")].map(script => script.textContent);
+    page.querySelectorAll("script").forEach(script => script.remove());
+    const root = host.shadowRoot || host.attachShadow({mode: "open"});
+    root.innerHTML = `<style>:host([hidden]){display:none!important} [id]{scroll-margin-top:112px}\n${css}</style>` + page.body.innerHTML;
+    const scoped = new Proxy(document, {get(target, property) {
+      if (property === "hidden") return host.hidden || target.hidden;
+      if (["getElementById", "querySelector", "querySelectorAll"].includes(property)) return root[property].bind(root);
+      const value = target[property];
+      return typeof value === "function" ? value.bind(target) : value;
+    }});
+    const interval = (callback, delay, ...args) => window.setInterval(() => {
+      if (!host.hidden) callback(...args);
+    }, delay);
+    for (const script of code) new Function("document", "setInterval", script)(scoped, interval);
+    return root;
+  })().catch(() => {
+    mounted.delete(id);
+    const error = document.createElement("p");
+    error.className = "module-message";
+    error.setAttribute("role", "status");
+    error.textContent = "This module could not load.";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "platform-button";
+    retry.textContent = "Retry";
+    retry.addEventListener("click", () => route());
+    error.append(retry);
+    const container = host.shadowRoot || host;
+    container.replaceChildren(error);
+    if (host.shadowRoot) {
+      host.replaceChildren();
+      const style = document.createElement("style");
+      style.textContent = ":host([hidden]){display:none!important} p{margin:0;padding:26px} button{margin-left:10px}";
+      container.prepend(style);
+    }
+    return null;
+  });
+  mounted.set(id, task);
+  return task;
+}
+
+async function route() {
+  const hash = location.hash;
+  const id = moduleFor(hash);
+  const home = !hash || hash === "#home" || hash === "#smart-host";
+  const routeId = home ? "home" : id;
+  if (routeId !== selected) window.scrollTo(0, 0);
+  const showOverview = home && overview.hidden;
+  selected = routeId;
+  overview.hidden = !home;
+  if (showOverview) refreshOverview();
+  for (const key of Object.keys(modules)) document.getElementById(key).hidden = key !== id;
+  for (const link of nav) {
+    if (link.hash === "#" + routeId) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  const root = await mount(id);
+  if (root && location.hash === hash) {
+    window.dispatchEvent(new Event("resize"));
+    if (hash === "#smart-host") {
+      document.getElementById(id).scrollIntoView({block:"start"});
+    } else if (deepLinks[hash.slice(1)] === id) {
+      root.getElementById(hash.slice(1))?.scrollIntoView({block:"start"});
+    }
+  }
+  return root;
+}
+
+window.openMarketLabChart = async (...args) => {
+  if (location.hash !== "#smart-host") location.hash = "#smart-host";
+  if (await route()) window.labShow?.(...args);
+};
+window.addEventListener("hashchange", route);
+route();
+
+const chat = document.getElementById("chat-modal");
+const frame = document.getElementById("chat-frame");
+document.getElementById("chat-toggle").addEventListener("click", () => {
+  if (!frame.hasAttribute("src")) frame.src = "/chat.html";
+  chat.showModal();
+});
+document.getElementById("upstox-connect").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  const status = document.getElementById("upstox-connect-status");
+  button.disabled = true;
+  status.textContent = "";
+  try {
+    const response = await fetch("/api/options/upstox/connect", {method: "POST"});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    window.location.assign(result.authorization_url);
+  } catch (error) {
+    status.textContent = error.message;
+    button.disabled = false;
+  }
+});
+
+const overviewNumber = new Intl.NumberFormat("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const overviewTime = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+});
+
+function overviewText(tag, value) {
+  const element = document.createElement(tag);
+  element.textContent = value;
+  return element;
+}
+
+function overviewCard(title, value, pct, note, tone) {
+  const card = document.createElement("article");
+  const main = overviewText("strong", value);
+  if (tone) main.dataset.tone = tone;
+  if (pct != null) {
+    const move = overviewText("span", (pct > 0 ? "+" : "") + overviewNumber.format(pct) + "%");
+    move.className = "overview-move";
+    move.dataset.tone = pct > 0 ? "up" : pct < 0 ? "down" : "";
+    main.append(move);
+  }
+  card.append(overviewText("small", title), main, overviewText("small", note));
+  return card;
+}
+
+function overviewQuote(name, row = {}) {
+  const stamp = row.time ? overviewTime.format(new Date(row.time)) + " IST" : "Quote time unavailable";
+  const lag = row.delay ? " · " + (row.delay >= 60 ? row.delay / 60 + " min" : row.delay + " sec") + " delayed" : "";
+  return overviewCard(name, row.price == null ? "—" : overviewNumber.format(row.price), row.change_pct, stamp + lag);
+}
+
+function renderOverview(data) {
+  const {quotes, benchmarks, flows, gap, sentiment} = data;
+  const tone = label => ({ "Gap up": "up", "Gap down": "down", Bullish: "up", Bearish: "down" })[label];
+  document.getElementById("overview-strip").replaceChildren(
+    ...benchmarks.map(name => overviewQuote(name, quotes[name])),
+    overviewCard(data.phase === "open" ? "NIFTY opening gap" : "NIFTY opening outlook",
+      gap.label, gap.pct, gap.note, tone(gap.label)),
+    overviewCard("Market sentiment", sentiment.label, null, sentiment.note, tone(sentiment.label))
+  );
+  document.getElementById("overview-global").replaceChildren(...data.global.map(name => overviewQuote(name, quotes[name])));
+  const flowContainer = document.getElementById("overview-flows");
+  if (Object.keys(flows).length) {
+    const table = document.createElement("table");
+    table.className = "overview-flows";
+    table.setAttribute("aria-label", "Cash flows in crore rupees");
+    const header = table.createTHead().insertRow();
+    for (const title of ["Category", "Session", "Buy", "Sell", "Net ₹ cr"]) {
+      const th = overviewText("th", title);
+      th.scope = "col";
+      header.append(th);
+    }
+    const body = table.createTBody();
+    for (const [name, row] of Object.entries(flows)) {
+      const cells = body.insertRow();
+      for (const value of [name, row.date, ...[row.buy, row.sell, row.net].map(n => overviewNumber.format(n))]) {
+        cells.insertCell().textContent = value;
+      }
+      cells.lastElementChild.dataset.tone = row.net > 0 ? "up" : row.net < 0 ? "down" : "";
+    }
+    flowContainer.replaceChildren(table);
+  } else {
+    flowContainer.replaceChildren(overviewText("p", "NSE cash flows unavailable."));
+  }
+  document.getElementById("overview-status").textContent =
+    data.quote_status + " · Indian cash market " + data.phase + " · NSE flows " + data.flow_status;
+}
+
+async function refreshOverview() {
+  if (overview.hidden) return;
+  try {
+    const response = await fetch("/api/market/overview", {cache: "no-store"});
+    if (!response.ok) throw new Error("Market overview unavailable.");
+    renderOverview(await response.json());
+  } catch {
+    document.getElementById("overview-status").textContent = "Market overview unavailable. Waiting for the next refresh.";
+    document.querySelectorAll("#overview-strip article > small:last-child").forEach(
+      item => { item.textContent = "Refresh failed · last available value"; }
+    );
+  }
+}
+
+setInterval(refreshOverview, 15000);

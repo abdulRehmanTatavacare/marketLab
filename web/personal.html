@@ -1,0 +1,650 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Personal Space</title></head><body>
+<link rel="stylesheet" href="/research-module.css">
+<main class="research-module">
+  <h1>Personal Space</h1>
+
+  <section class="panel personal-lists-panel">
+    <h2>Holdings &amp; lists</h2>
+    <p id="personal-list-help">Paste NSE symbols separated by commas, spaces, or new lines.</p>
+    <form id="personal-form">
+      <div class="personal-list-switcher" role="group" aria-label="Choose a list">
+        <button type="button" data-personal-list="holdings" aria-pressed="true">Holdings<span id="personal-count-holdings"></span></button>
+        <button type="button" data-personal-list="watchlist" aria-pressed="false">Watchlist<span id="personal-count-watchlist"></span></button>
+        <button type="button" data-personal-list="long" aria-pressed="false">Long-term<span id="personal-count-long"></span></button>
+        <button type="button" data-personal-list="income" aria-pressed="false">Dividends<span id="personal-count-income"></span></button>
+      </div>
+      <div class="personal-list-grid">
+        <div class="personal-list-editor" id="personal-editor-holdings">
+          <label for="personal-holdings">Holdings</label>
+          <textarea id="personal-holdings" rows="2" placeholder="INFY, HDFCBANK" aria-describedby="personal-list-help" disabled></textarea>
+          <button type="button" id="personal-add-holdings" aria-label="Add symbols to Holdings" disabled>Add symbols</button>
+          <ul id="personal-symbols-holdings" aria-label="Holdings symbols"></ul>
+        </div>
+        <div class="personal-list-editor" id="personal-editor-long" hidden>
+          <label for="personal-long">Long-term shortlist</label>
+          <textarea id="personal-long" rows="2" placeholder="NSE symbols" aria-describedby="personal-list-help" disabled></textarea>
+          <button type="button" id="personal-add-long" aria-label="Add symbols to Long-term shortlist" disabled>Add symbols</button>
+          <ul id="personal-symbols-long" aria-label="Long-term shortlist symbols"></ul>
+        </div>
+        <div class="personal-list-editor" id="personal-editor-income" hidden>
+          <label for="personal-income">Dividend shortlist</label>
+          <textarea id="personal-income" rows="2" placeholder="NSE symbols" aria-describedby="personal-list-help" disabled></textarea>
+          <button type="button" id="personal-add-income" aria-label="Add symbols to Dividend shortlist" disabled>Add symbols</button>
+          <ul id="personal-symbols-income" aria-label="Dividend shortlist symbols"></ul>
+        </div>
+        <div class="personal-list-editor" id="personal-editor-watchlist" hidden>
+          <label for="personal-watchlist">Watchlist</label>
+          <textarea id="personal-watchlist" rows="2" placeholder="NSE symbols" aria-describedby="personal-list-help" disabled></textarea>
+          <button type="button" id="personal-add-watchlist" aria-label="Add symbols to Watchlist" disabled>Add symbols</button>
+          <ul id="personal-symbols-watchlist" aria-label="Watchlist symbols"></ul>
+        </div>
+      </div>
+      <div class="personal-list-actions">
+        <button id="personal-save-lists" disabled>Save changes</button>
+        <p id="personal-status" role="status"></p>
+      </div>
+    </form>
+    <section id="personal-watch-panel" hidden>
+      <h3>Watchlist quotes</h3>
+      <p id="personal-watch-feed" role="status"></p>
+      <div id="personal-watch-quotes" class="metrics" aria-label="Watchlist quotes"></div>
+    </section>
+  </section>
+  <section class="panel" style="margin-top:14px">
+    <h2>Holdings exposure and stop risk</h2>
+    <p id="personal-holdings-feed" role="status"></p>
+    <p id="personal-exposure-note" role="status"></p>
+    <dl id="personal-exposure-total" class="metrics"></dl>
+    <form id="personal-positions-form">
+      <div class="scroll"><table aria-label="Positions and exposure">
+        <thead><tr><th>Stock</th><th>Shares</th><th>Avg cost (₹)</th><th>Stop (₹)</th><th>Last quote</th><th>Market value</th><th>Weight</th><th>Unrealized P&amp;L</th><th>Downside to stop</th></tr></thead>
+        <tbody id="personal-positions"></tbody>
+      </table></div>
+      <button id="personal-save-positions" style="margin-top:10px">Save position details</button>
+    </form>
+    <dl id="personal-sectors" class="metrics" aria-label="Sector exposure"></dl>
+    <p><small>Weights use priced positions only. Downside is measured from the last quote to the stop before costs and gaps. Stops already crossed and holdings without a stop are flagged.</small></p>
+  </section>
+  <div class="layout">
+    <section class="panel">
+      <h2>Swing trade candidates</h2>
+      <p id="personal-swing-note">Loading the swing scan…</p>
+      <div id="personal-swing" class="personal-plan-grid"></div>
+      <p id="personal-swing-history"></p>
+      <p><a href="#lab-host">Swing Trading</a></p>
+      <details>
+        <summary>40-session VCP position-cap holdout</summary>
+        <p id="personal-vcp-confirmation-note" role="status">Loading holdout results…</p>
+        <div class="scroll"><table aria-label="Fresh 40-session VCP alphabetical position-cap comparison">
+          <thead><tr><th>Position cap</th><th>Net P&amp;L</th><th>Max daily drawdown</th><th>Cash blocks</th><th>Filled / signals</th></tr></thead>
+          <tbody id="personal-vcp-confirmation"></tbody>
+        </table></div>
+      </details>
+    </section>
+    <section class="panel">
+      <h2>Live option setups</h2>
+      <div class="fields">
+        <label>Signal <select id="personal-strategy"><option value="opening-range">5m opening range</option><option value="dow">5m Dow breakout</option><option value="dow-pullback">1m Dow pullback</option></select></label>
+      </div>
+      <p>New entries end at 15:00 IST. Exit at your selected target, the stop, or by 15:20 IST.</p>
+      <p id="personal-option-feed" role="status">Connecting to setup feed…</p>
+      <div id="personal-option" class="personal-plan-grid"></div>
+      <label>Optional paper risk budget (₹) <input id="personal-risk" type="number" min="1" step="1"></label>
+      <p><a href="#setups-host">Backtests and signal details</a> · <a href="#forward-paper-title">Frozen ADX 25 paper test</a></p>
+    </section>
+    <section class="panel"><h2>News on my holdings</h2><p id="personal-news-note"></p><div id="personal-news"></div></section>
+    <section class="panel"><h2>IPO watch</h2><p id="personal-ipo-note"></p><div id="personal-ipo"></div>
+      <p><a href="https://www.nseindia.com/market-data/all-upcoming-issues-ipo" target="_blank" rel="noopener noreferrer">NSE upcoming issues</a> · <a href="https://www.sebi.gov.in/media-and-notifications/press-releases/nov-2026/advisory-regarding-unregulated-pre-listing-premium-often-called-as-grey-market-premium-gmp-for-upcoming-initial-public-offers-ipos-_105942.html" target="_blank" rel="noopener noreferrer">SEBI advisory on unofficial GMP</a></p>
+    </section>
+    <section class="panel"><h2>Long-term research · 6–12 months</h2>
+      <p id="personal-pick-note" role="status">Screening sector leaders…</p>
+      <div id="personal-picks" class="personal-plan-grid"></div>
+      <div id="personal-long-list" class="fields"></div><div id="personal-research" role="status"></div>
+      <p><a href="#long-term-host">Full company research</a></p>
+    </section>
+    <section class="panel"><h2>Dividend watch</h2><p id="personal-div-note"></p><div id="personal-div"></div>
+      <details><summary>How dividend scores work</summary>
+        <p>Up to 4 points for the declared payout yield, 3 for profitable quarters, and 3 for financial health. The score is capped below 5 if the declared yield exceeds trailing earnings yield or trailing earnings are unavailable. Yield uses the latest available daily close or cached quote. The share price can fall around the ex-date.</p>
+      </details>
+      <p><a href="#dividends-host">Payout calendar and rotation calculator</a></p>
+    </section>
+  </div>
+</main>
+<script src="/live-feed.js"></script>
+<script>
+const el = key => document.getElementById("personal-" + key);
+const money = new Intl.NumberFormat("en-IN", {style:"currency", currency:"INR"});
+const fmt = value => Number.isFinite(value) ? money.format(value) : "—";
+const number = value => Number.isFinite(value) ? value.toLocaleString("en-IN",{maximumFractionDigits:2}) : "—";
+const clock = new Intl.DateTimeFormat("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"});
+const storage = "market-lab.personal-space.v1";
+const fields = ["holdings","long","income","watchlist"];
+let lists = {holdings:[],long:[],income:[],watchlist:[],positions:{}};
+let editedLists = {};
+let portfolioReady = false;
+let portfolioSaving = false;
+function node(tag, text) {
+  const item = document.createElement(tag);
+  item.textContent = text;
+  return item;
+}
+function link(text,url) {
+  if (!/^https:\/\//i.test(url || "")) return node("span",text);
+  const anchor = node("a",text);
+  anchor.href = url;
+  anchor.target = "_blank";
+  anchor.rel = "noopener noreferrer";
+  return anchor;
+}
+function article(title, description) {
+  const item = node("article","");
+  item.className = "entry";
+  const h = node("h3","");
+  h.append(title);
+  item.append(h,node("p",description));
+  return item;
+}
+async function request(path, options) {
+  const response = await fetch(path,{cache:"no-store", ...options});
+  if (response.status === 401) {
+    location.reload();
+    throw new Error("Sign in to Market Lab.");
+  }
+  const data = await response.json();
+  if (!response.ok || data.error && !data.live) throw new Error(data.error || "Data unavailable.");
+  return data;
+}
+function metric(title,value) {
+  const item = node("div","");
+  item.append(node("dt",title),node("dd",value));
+  return item;
+}
+const percent = value => Number.isFinite(value) ? value.toFixed(2) + "%" : "—";
+let quoteStream, quoteSubscription = "", latestQuotes = {}, quoteMessage = "";
+function exposure() {
+  const measured = lists.holdings.map(symbol => {
+    const position = lists.positions?.[symbol] || {};
+    const quote = latestQuotes[symbol] || {};
+    const {shares,cost,stop} = position;
+    const price = quote.ltp > 0 ? quote.ltp : null;
+    return {symbol,shares,cost,stop,price,stamp:quote.time,sector:quote.sector || "Unclassified",
+      value: shares > 0 && price ? shares * price : null};
+  });
+  const total = measured.reduce((sum,row) => sum + (row.value || 0),0);
+  const sectors = new Map();
+  let stopTotal = 0, priced = 0, stopCount = 0;
+  for (const row of measured) {
+    if (row.value == null) continue;
+    priced++;
+    sectors.set(row.sector,(sectors.get(row.sector) || 0) + row.value);
+    if (row.stop > 0 && row.price > row.stop) {
+      row.downside = (row.price - row.stop) * row.shares;
+      stopTotal += row.downside;
+      stopCount++;
+    }
+  }
+  el("exposure-note").textContent = quoteMessage || (measured.length
+    ? priced + " / " + measured.length + " holdings priced and sized." : "Add holdings above to enter position details.");
+  el("exposure-total").replaceChildren(metric("Priced market value",priced ? fmt(total) : "—"),
+    metric("Downside to valid stops",stopCount ? fmt(stopTotal) : "—"),metric("Valid stop coverage",stopCount + " / " + priced));
+  el("sectors").replaceChildren(...[...sectors.entries()].sort((a,b) => b[1]-a[1])
+    .map(([sector,value]) => metric(sector,percent(100*value/total) + " · " + fmt(value))));
+  const body = el("positions");
+  const existing = [...body.rows];
+  const bySymbol = new Map(existing.map(tr => [tr.dataset.symbol,tr]));
+  const rows = measured.map(row => {
+    let tr = bySymbol.get(row.symbol);
+    if (!tr) {
+      tr = document.createElement("tr");
+      tr.dataset.symbol = row.symbol;
+      tr.insertCell();
+      for (const [label,key,min,step] of [["Shares","shares",1,1],["Average cost","cost",.01,.01],["Stop","stop",.01,.01]]) {
+        const input = document.createElement("input");
+        input.type = "number"; input.min = min; input.step = step;
+        input.name = key; input.value = row[key] ?? ""; input.style.width = "7em";
+        input.setAttribute("aria-label",row.symbol + " " + label);
+        tr.insertCell().append(input);
+      }
+      for (let i = 0; i < 5; i++) tr.insertCell();
+    }
+    tr.cells[0].textContent = row.symbol + " · " + row.sector;
+    tr.cells[4].replaceChildren(node("span",fmt(row.price)));
+    if (row.stamp) tr.cells[4].append(node("small"," · " + clock.format(new Date(row.stamp * 1000)) + " IST"));
+    [fmt(row.value),row.value == null ? "—" : percent(100*row.value/total),
+      row.value != null && row.cost > 0 ? fmt(row.value - row.cost * row.shares) : "—",
+      row.price && row.stop > 0 && row.price <= row.stop ? "Stop crossed" : row.stop > 0 ? fmt(row.downside) : "No stop"]
+      .forEach((value,index) => { tr.cells[5+index].textContent = value; });
+    return tr;
+  });
+  if (existing.length !== rows.length || rows.some((row,index) => row !== existing[index])) body.replaceChildren(...rows);
+  el("save-positions").disabled = !portfolioReady || portfolioSaving || !measured.length;
+}
+function portfolioFeedStatus(symbols, snapshot) {
+  if (!symbols.length) return null;
+  const rows = symbols.map(symbol => latestQuotes[symbol] || {});
+  const newest = Math.max(0,...rows.map(row => row.feed_at || 0));
+  const trade = Math.max(0,...rows.map(row => row.time || 0));
+  const state = snapshot.market !== "open" ? "closed"
+    : newest ? snapshot.state : trade ? "snapshot" : snapshot.state;
+  return {state,quote_at:newest || trade,feed_at:newest};
+}
+function renderPortfolioQuotes(snapshot) {
+  latestQuotes = snapshot.quotes;
+  quoteMessage = "";
+  const holdings = portfolioFeedStatus(lists.holdings,snapshot);
+  const watchlist = portfolioFeedStatus(lists.watchlist,snapshot);
+  el("holdings-feed").textContent = holdings ? marketFeedLabel(holdings) : "No symbols in this list.";
+  el("watch-feed").textContent = watchlist ? marketFeedLabel(watchlist) : "No symbols in this list.";
+  el("watch-quotes").replaceChildren(...lists.watchlist.map(symbol => {
+    const quote = latestQuotes[symbol] || {};
+    const price = fmt(quote.ltp);
+    const stamp = quote.time ? " · " + clock.format(new Date(quote.time * 1000)) + " IST" : "";
+    const item = node("div","");
+    item.append(node("strong",symbol), node("p",price + stamp));
+    return item;
+  }));
+  exposure();
+  recordQuoteDisplay("holdings",holdings,!document.hidden);
+  recordQuoteDisplay("watchlist",watchlist,!document.hidden && !el("watch-panel").hidden);
+}
+function holdingsQuotes() {
+  const symbols = [...new Set([...lists.holdings,...lists.watchlist])].sort().join(",");
+  const params = new URLSearchParams({symbols});
+  if (quoteMonitorDate) {
+    params.set("verifyQuotes",quoteMonitorDate);
+    params.set("holdings",lists.holdings.join(","));
+    params.set("watchlist",lists.watchlist.join(","));
+  }
+  if (quoteSubscription === params.toString() && quoteStream) return;
+  quoteStream?.close();
+  quoteSubscription = params.toString();
+  if (!symbols) {
+    renderPortfolioQuotes({quotes:{},market:"closed"});
+    return;
+  }
+  const stream = new EventSource("/api/personal/quotes/events?" + params);
+  quoteStream = stream;
+  stream.onmessage = event => {
+    if (quoteStream === stream) renderPortfolioQuotes(JSON.parse(event.data));
+  };
+  stream.onerror = () => {
+    if (quoteStream !== stream) return;
+    el("holdings-feed").textContent = el("watch-feed").textContent = "Upstox price feed disconnected · reconnecting";
+  };
+}
+window.addEventListener("pagehide", () => quoteStream?.close());
+el("positions-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!el("positions-form").reportValidity()) return;
+  const positions = {};
+  for (const tr of el("positions").rows) {
+    positions[tr.dataset.symbol] = Object.fromEntries([...tr.querySelectorAll("input")]
+      .filter(input => Number.isFinite(input.valueAsNumber)).map(input => [input.name,input.valueAsNumber]));
+  }
+  if (await savePortfolio({...lists,positions}, "exposure-note")) {
+    exposure();
+    el("exposure-note").textContent = "Position details saved.";
+  }
+});
+async function swingSizingHoldout() {
+  const note = el("vcp-confirmation-note");
+  try {
+    const data = await request("/api/personal/swing-exits");
+    const holdout = data.sizing_confirmation;
+    if (!holdout) {
+      note.textContent = "Fresh holdout results are unavailable.";
+      return;
+    }
+    note.textContent = holdout.start + " to " + holdout.end + " · " + holdout.entry_sessions
+      + " entry sessions · marked through " + holdout.last_mark + " · "
+      + holdout.covered_symbols + " stocks · alphabetical order";
+    el("vcp-confirmation").replaceChildren(...holdout.runs.map(result => {
+      const row = document.createElement("tr");
+      for (const value of [fmt(result.position_budget), fmt(result.net_pnl),
+        percent(result.max_drawdown_pct), result.blocked_cash, result.filled + " / " + result.count]) {
+        row.insertCell().textContent = value;
+      }
+      return row;
+    }));
+  } catch (error) { note.textContent = error.message; }
+}
+let newsSequence = 0;
+async function portfolioNews() {
+  const id = ++newsSequence;
+  el("news").replaceChildren();
+  el("news-note").textContent = lists.holdings.length ? "Checking recent headlines…" : "Add holdings to see company headlines.";
+  if (!lists.holdings.length) return;
+  try {
+    const data = await request("/api/personal/news?" + new URLSearchParams({symbols:lists.holdings.join(",")}));
+    if (id !== newsSequence) return;
+    el("news").replaceChildren(...data.news.map(row =>
+      article(link(row.title,row.link),row.symbol + " · " + row.source + " · " + clock.format(new Date(row.time)) + " IST")));
+    el("news-note").textContent = data.news.length ? "" : "No headlines returned for your holdings.";
+  } catch (error) { if (id === newsSequence) el("news-note").textContent = error.message; }
+}
+function planCard(title, summary, values = []) {
+  const card = article(title,summary);
+  card.className = "personal-plan";
+  if (values.length) {
+    const metrics = node("dl","");
+    metrics.className = "personal-plan-levels";
+    metrics.append(...values.map(([label,value]) => metric(label,value)));
+    card.append(metrics);
+  }
+  return card;
+}
+async function swing() {
+  try {
+    const data = await request("/api/personal/swing-plans");
+    el("swing-note").textContent = data.note;
+    const history = data.history;
+    el("swing-history").textContent = data.plans.length && history?.sessions
+      ? "Target dates use the median " + history.sessions + " trading sessions among historical target hits ("
+        + history.hits + " of " + history.sample + " trades). Dates are conditional on entry and reaching the target."
+      : "";
+    el("swing").replaceChildren(...data.plans.map(row => {
+      const confirmed = row.state === "Triggered";
+      const entry = confirmed ? (row.entry_open_passed ? "Planned open passed · " : "Next open · ") + row.entry_date
+        : "After a close above " + fmt(row.trigger) + " on qualifying volume · earliest " + row.entry_date;
+      const card = planCard(row.symbol, row.state + (confirmed ? " at the " + row.bar_date + " close"
+        : " · " + percent(row.distance_pct) + " below trigger"), [
+        ["Entry timing",entry], [confirmed ? "Signal close" : "Breakout trigger",fmt(row.trigger)],
+        ["Stop-loss",fmt(row.stop)],["Indicative 3R target",fmt(row.target)],
+        ["Estimated target day",row.target_date || "Unavailable"],["Exit by",row.time_exit]
+      ]);
+      card.append(node("small","Recalculate the target at the actual fill. Skip if the open is at or below the stop or the stop risks more than 25% of entry."));
+      return card;
+    }));
+  } catch (error) {
+    el("swing").replaceChildren();
+    el("swing-history").textContent = "";
+    el("swing-note").textContent = error.message;
+  }
+}
+let optionStream, optionResults = [];
+const optionCheckDate = new URLSearchParams(location.search).get("verifyOptions");
+const recordedOptionChecks = new Set();
+const pendingOptionChecks = new Set();
+function optionCheck(payload) {
+  return request("/api/personal/options-display-check", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({date:optionCheckDate,...payload})
+  });
+}
+function recordOptionDisplay(results, strategy) {
+  if (!optionCheckDate) return;
+  results.forEach((result,index) => {
+    if (result.status !== "setup" || !result.as_of?.startsWith(optionCheckDate)) return;
+    const key = [result.symbol,strategy,result.signal_bar,result.setup?.instrument,!document.hidden].join("|");
+    if (recordedOptionChecks.has(key) || pendingOptionChecks.has(key)) return;
+    const card = el("option").children[index];
+    const title = card.querySelector("h3")?.textContent;
+    const fields = ["Entry limit","Stop-loss","Target 1","Target 2","Target 3"];
+    const displayed = Object.fromEntries([...card.querySelectorAll("dt")]
+      .filter(node => fields.includes(node.textContent))
+      .map(node => [node.textContent,node.nextElementSibling.textContent]));
+    if (!title || Object.keys(displayed).length !== fields.length) return;
+    pendingOptionChecks.add(key);
+    optionCheck({symbol:result.symbol,strategy,as_of:result.as_of,title,displayed,visible:!document.hidden})
+      .then(response => { if (response.matched) recordedOptionChecks.add(key); })
+      .catch(() => {})
+      .finally(() => pendingOptionChecks.delete(key));
+  });
+}
+function showOptions() {
+  const budget = el("risk").valueAsNumber;
+  el("option").replaceChildren(...optionResults.map(result => {
+    const plan = result.setup;
+    if (result.status !== "setup" || !plan || !(plan.targets?.[0]?.rr >= 2)) {
+      return planCard(result.symbol,result.note || "Waiting for a fresh scan.");
+    }
+    const scanned = result.as_of ? clock.format(new Date(result.as_of)) + " IST" : "";
+    const values = [["Entry limit",fmt(plan.entry)],["Stop-loss",fmt(plan.stop)]];
+    plan.targets.forEach((target,index) => values.push([
+      "Target " + (index + 1),fmt(target.premium) + " · 1:" + number(target.rr)
+    ]));
+    values.push(["Risk per lot",fmt(plan.risk_per_lot)],["Lot size",String(plan.lot_size)]);
+    if (budget > 0 && plan.risk_per_lot > 0) {
+      values.push(["Lots within budget",String(Math.floor(budget / plan.risk_per_lot))]);
+    }
+    return planCard("Buy " + result.symbol + " " + number(plan.strike)
+      + (plan.type === "CE" ? " call" : " put"), "Expiry " + plan.expiry
+      + (scanned ? " · " + scanned : "") + " · " + result.note,values);
+  }));
+}
+function connectOptions() {
+  optionStream?.close();
+  const strategy = el("strategy").value;
+  el("option-feed").textContent = "Connecting to setup feed…";
+  optionResults = [];
+  showOptions();
+  const stream = new EventSource("/api/options/setups/events?" + new URLSearchParams({strategy}));
+  optionStream = stream;
+  stream.onmessage = event => {
+    if (optionStream !== stream) return;
+    const results = JSON.parse(event.data);
+    el("option-feed").textContent = results.every(result => result.status === "closed")
+      ? "Feed connected · market closed" : "Feed connected · updates pushed from the scanner";
+    optionResults = results;
+    showOptions();
+    recordOptionDisplay(results,strategy);
+  };
+  stream.onerror = () => {
+    if (optionStream !== stream) return;
+    el("option-feed").textContent = "Setup feed disconnected · reconnecting…";
+    optionResults = [];
+    showOptions();
+    if (stream.readyState === EventSource.CLOSED) {
+      fetch("/api/options/setups", {cache:"no-store"}).then(response => {
+        if (optionStream === stream && response.status === 401) location.reload();
+        else if (optionStream === stream) el("option-feed").textContent = "Setup feed unavailable. Reload to reconnect.";
+      }).catch(() => {
+        if (optionStream === stream) el("option-feed").textContent = "Setup feed unavailable. Reload to reconnect.";
+      });
+    }
+  };
+}
+async function ipos() {
+  try {
+    const {issues} = await request("/api/personal/ipos");
+    el("ipo").replaceChildren(...issues.map(row => {
+      const multiple = Number(row.subscription);
+      return article(link(row.name,row.link),[row.segment,row.status,row.open && row.close ? row.open + " to " + row.close : "",
+        row.price,multiple > 0 ? number(multiple) + "× reported demand" : ""].filter(Boolean).join(" · "));
+    }));
+    el("ipo-note").textContent = issues.length ? "" : "No current offers returned by NSE.";
+  } catch (error) { el("ipo-note").textContent = error.message; }
+}
+let researchSequence = 0;
+async function company(symbol) {
+  const id = ++researchSequence;
+  el("research").textContent = "Loading " + symbol + "…";
+  try {
+    const data = await request("/api/research?" + new URLSearchParams({sym:symbol}));
+    if (id !== researchSequence) return;
+    if (!data.name && !data.results?.length) throw new Error("No company filings returned.");
+    el("research").replaceChildren(article(data.name || symbol,
+      "P/E " + number(data.pe) + " · Peer P/E " + number(data.sector_pe) + " · Debt/equity " + number(data.balance?.de)
+      + " · TTM profit growth " + number(data.ttm?.g_pat) + (Number.isFinite(data.ttm?.g_pat) ? "%" : "")),
+      ...((data.summary || []).slice(0,3).map(line => node("p",line))));
+  } catch (error) { if (id === researchSequence) el("research").textContent = error.message; }
+}
+let pickSequence = 0;
+async function researchList() {
+  const id = ++pickSequence;
+  el("long-list").replaceChildren(...lists.long.map(symbol => {
+    const button = node("button",symbol);
+    button.addEventListener("click",() => company(symbol));
+    return button;
+  }));
+  try {
+    const {picks} = await request("/api/personal/long-term");
+    if (id !== pickSequence) return;
+    el("pick-note").textContent = picks.length
+      ? "Sector leaders ranked on filings, valuation and momentum. Review the next earnings release before acting."
+      : "Waiting for fresh filings and valuation data for the sector leaders.";
+    el("picks").replaceChildren(...picks.map(row => {
+      const card = planCard(row.symbol + " · " + (row.name || row.symbol), row.sector + " · " + row.score + "/100", [
+        ["P/E vs sector",number(row.pe) + "× vs " + number(row.peer_pe) + "×"],
+        ["TTM profit growth",percent(row.growth)]
+      ]);
+      card.append(node("p",row.strength),node("p","Monitor · " + row.monitor),
+        node("small","Research updated " + clock.format(new Date(row.built * 1000)) + " IST"));
+      const button = node("button","Research");
+      button.type = "button";
+      button.addEventListener("click",() => company(row.symbol));
+      card.append(button);
+      return card;
+    }));
+  } catch (error) { if (id === pickSequence) el("pick-note").textContent = error.message; }
+}
+let dividendSequence = 0;
+async function dividends() {
+  const id = ++dividendSequence;
+  try {
+    const data = await request("/api/personal/dividends");
+    if (id !== dividendSequence) return;
+    const rows = [...data.dividends].sort((a,b) => Number(lists.income.includes(b.symbol)) - Number(lists.income.includes(a.symbol))
+      || (b.score ?? -1) - (a.score ?? -1));
+    el("div").replaceChildren(...rows.map(row => planCard(link(row.symbol + " · " + row.name,row.link),
+      (Number.isFinite(row.score) ? number(row.score) + "/10 · " : "") + row.verdict
+        + (lists.income.includes(row.symbol) ? " · Shortlisted" : ""), [
+        ["Declared payout",fmt(row.amount) + " per share"],["Event yield",percent(row.event_yield)],
+        ["Last eligible buy",row.last_buy],["Sell from",row.sell_from],
+        ["Expected payout",row.pay_by || "Unannounced"]
+      ])));
+    el("div-note").textContent = rows.length ? "" : "No upcoming declared dividends match this view.";
+  } catch (error) { if (id === dividendSequence) el("div-note").textContent = error.message; }
+}
+async function savePortfolio(next, status) {
+  if (!portfolioReady || portfolioSaving) return false;
+  portfolioSaving = true;
+  el("save-lists").disabled = true;
+  el("save-positions").disabled = true;
+  try {
+    const data = await request("/api/personal/portfolio", {
+      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(next)
+    });
+    lists = data.portfolio;
+    return true;
+  } catch (error) {
+    el(status).textContent = error.message;
+    return false;
+  } finally {
+    portfolioSaving = false;
+    el("save-lists").disabled = false;
+    el("save-positions").disabled = !lists.holdings.length;
+  }
+}
+function parseSymbols(value) {
+  return value.toUpperCase().split(/[,;\s]+/).filter(Boolean);
+}
+function nextSymbols(key) {
+  const symbols = [...new Set([...editedLists[key], ...parseSymbols(el(key).value)])];
+  if (symbols.length > 12 || symbols.some(symbol => !/^[A-Z0-9][A-Z0-9_&-]{0,23}$/.test(symbol))) {
+    const label = el(key).labels[0].textContent;
+    throw new Error(label + " supports up to 12 valid NSE symbols.");
+  }
+  return symbols;
+}
+const listButtons = [...el("form").querySelectorAll("[data-personal-list]")];
+for (const button of listButtons) {
+  button.addEventListener("click", () => {
+    const active = button.dataset.personalList;
+    for (const item of listButtons) {
+      const selected = item === button;
+      item.setAttribute("aria-pressed", String(selected));
+      el("editor-" + item.dataset.personalList).hidden = !selected;
+    }
+    el("watch-panel").hidden = active !== "watchlist";
+  });
+}
+function showSymbols(key) {
+  el("count-" + key).textContent = editedLists[key].length;
+  el("symbols-" + key).replaceChildren(...editedLists[key].map(symbol => {
+    const item = node("li","");
+    const remove = node("button","×");
+    remove.type = "button";
+    remove.setAttribute("aria-label","Remove " + symbol + " from " + el(key).labels[0].textContent);
+    remove.addEventListener("click",() => {
+      if (portfolioSaving) return;
+      editedLists[key] = editedLists[key].filter(value => value !== symbol);
+      showSymbols(key);
+      el("status").textContent = "Save lists to apply changes.";
+    });
+    item.append(node("span",symbol),remove);
+    return item;
+  }));
+}
+for (const key of fields) {
+  el("add-" + key).addEventListener("click",() => {
+    if (!portfolioReady || portfolioSaving || !el(key).value.trim()) return;
+    try {
+      editedLists[key] = nextSymbols(key);
+      el(key).value = "";
+      showSymbols(key);
+      el("status").textContent = "Save lists to apply changes.";
+      el(key).focus();
+    } catch (error) {
+      el("status").textContent = error.message;
+    }
+  });
+}
+async function loadPortfolio() {
+  el("status").textContent = "Loading saved lists…";
+  try {
+    const data = await request("/api/personal/portfolio");
+    let previous = {};
+    if (!data.portfolio) {
+      try { previous = JSON.parse(localStorage.getItem(storage) || "{}") || {}; } catch {}
+    }
+    Object.assign(lists, data.portfolio || previous);
+    for (const key of fields) {
+      editedLists[key] = [...lists[key]];
+      showSymbols(key);
+      el(key).disabled = false;
+      el("add-" + key).disabled = false;
+    }
+    portfolioReady = true;
+    el("save-lists").disabled = false;
+    el("status").textContent = !data.portfolio && fields.some(key => lists[key].length)
+      ? "Previous browser lists loaded. Save lists to copy them and their position details to your account." : "";
+    portfolioNews(); researchList(); dividends(); exposure(); holdingsQuotes();
+  } catch (error) { el("status").textContent = error.message; }
+}
+el("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!portfolioReady || portfolioSaving) return;
+  let next;
+  try {
+    next = Object.fromEntries(fields.map(key => [key, nextSymbols(key)]));
+  } catch (error) {
+    el("status").textContent = error.message;
+    return;
+  }
+  next.positions = Object.fromEntries(next.holdings.filter(symbol => lists.positions?.[symbol])
+    .map(symbol => [symbol,lists.positions[symbol]]));
+  for (const key of fields) el(key).readOnly = true;
+  const saved = await savePortfolio(next, "status");
+  for (const key of fields) el(key).readOnly = false;
+  if (!saved) return;
+  for (const key of fields) {
+    editedLists[key] = [...lists[key]];
+    el(key).value = "";
+    showSymbols(key);
+  }
+  el("status").textContent = "Saved to your account.";
+  portfolioNews(); researchList(); dividends(); exposure(); holdingsQuotes();
+});
+el("risk").addEventListener("input",showOptions);
+el("strategy").addEventListener("change",connectOptions);
+window.addEventListener("pagehide",() => optionStream?.close());
+window.addEventListener("pageshow",event => { if (event.persisted) connectOptions(); });
+swing(); connectOptions(); ipos(); swingSizingHoldout(); loadPortfolio();
+if (optionCheckDate) {
+  const keepCheckSignedIn = () => optionCheck({kind:"heartbeat"}).catch(() => {});
+  keepCheckSignedIn();
+  setInterval(keepCheckSignedIn, 30 * 60000);
+}
+setInterval(() => { if (!document.hidden) { swing(); portfolioNews(); ipos(); dividends(); researchList(); } },300000);
+</script></body></html>

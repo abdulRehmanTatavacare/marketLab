@@ -155,7 +155,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 </head>
 <body>
 <header><h1>SMART MONEY</h1><span class="sub">Every F&amp;O stock and NIFTY, BANKNIFTY, SENSEX: displacement, structure, zones and liquidity, live</span>
-  <span class="sp"></span><a href="#sectormap" onclick="document.querySelector('#sector-host').scrollIntoView({behavior:'smooth'});return false">Sector map ↓</a><span class="live" id="live"><span class="dot"></span>LIVE · –</span></header>
+  <span class="sp"></span><a href="#sectormap" onclick="document.querySelector('#sector-host').scrollIntoView({behavior:'smooth'});return false">Sector map ↓</a><span class="live" id="live"><span class="dot"></span>LIVE · UPSTOX · –</span></header>
 <main>
   <div class="cards" id="cards"></div>
   <div id="stage">
@@ -167,7 +167,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
     <div id="chips"></div>
     <div id="tiles"><div class="half" id="hbull"></div><div class="half" id="hbear"></div></div>
   </div>
-  <div class="note">Lines: every F&amp;O stock's move since the open (green above, red below), indices dashed. Waterfall: every stock now, strongest at the top; the 20 strongest and 20 weakest connect to their tiles. Hover a line, a bar, a bead or a tile to follow one stock; hover a sector to see its stocks. Click to open its chart. Displacement = move since the open ÷ a normal day's range. Prices 2-3 s behind NSE (indices every 4 s, stocks every 12 s; Sensex 15 min late). A technical screen, not advice.</div>
+  <div class="note">Lines: every F&amp;O stock's move since the open (green above, red below), indices dashed. Waterfall: every stock now, strongest at the top; the 20 strongest and 20 weakest connect to their tiles. Hover a line, a bar, a bead or a tile to follow one stock; hover a sector to see its stocks. Click to open its chart. Displacement = move since the open ÷ a normal day's range. Market quotes from Upstox. The tape builds its intraday paths from quotes received while Market Lab runs.</div>
 </main>
 <div id="tip"></div>
 <div id="modal"><div class="box" id="mbox">
@@ -176,13 +176,14 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
   <div class="mg"><div><div id="mcw"><div id="mc"></div><canvas id="mo"></canvas></div><div class="evs" id="mev"></div><div id="rpt"></div></div><div class="lv"><div id="tpanel"></div><div id="mlv"></div></div></div>
   <div class="note">Scroll or pinch to zoom · drag to move · switch each layer above · the last candle updates live every 3 seconds.</div>
 </div></div>
+<script src="/live-feed.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const pc = (x, d = 2) => x == null ? "–" : (x > 0 ? "+" : "") + Number(x).toFixed(d) + "%";
 const C = {up: "#2f9e5f", down: "#d6455d", upL: "#9fd8b5", downL: "#f0a9b5", ink: "#141a26", blue: "#3b5bdb", grid: "#dfe3ea"};
 const NAMES = {NIFTY: "NIFTY", BANKNIFTY: "BANKNIFTY", SENSEX: "SENSEX"};
-let D = null, BY = {}, PATHS = {}, LAST_FULL = 0, H = null, G = null;
+let D = null, BY = {}, PATHS = {}, H = null, G = null;
 const nowMin = () => Math.max(1, Math.min(375, Math.floor((Date.now() / 1000 + 19800) % 86400 / 60) - 555));
 
 // ---------- ladder chart: each bar a column of short dashes up to its close ----------
@@ -212,7 +213,7 @@ function cards() {
     const r = x.read || {}, st = r.struct, ob = r.ob, liq = r.liq || {};
     const exp = x.expiry ? new Date(x.expiry + "T00:00:00").toLocaleDateString("en-GB", {day: "2-digit", month: "short"}).toUpperCase() : "–";
     return `<div class="icard ${x.pct < 0 ? "neg" : ""}" data-k="i:${k}" data-v="${x.ltp}" onclick="openChart('${k}')"><canvas id="ic_${k}"></canvas>
-      <div class="lab"><b>${NAMES[k]} INDEX</b><span class="${x.pct >= 0 ? "up" : "down"}">${pc(x.pct)}</span>${x.delay > 300 ? ' <span class="muted">· 15 min late</span>' : ""}<br>${st ? `<span class="tag ${st.dir} ${st.type === "CHoCH" ? "choch" : ""}">${st.type} ${st.dir === "bull" ? "↑" : "↓"}</span>` : ""}</div>
+      <div class="lab"><b>${NAMES[k]} INDEX</b><span class="${x.pct >= 0 ? "up" : "down"}">${pc(x.pct)}</span>${x.delay > 300 ? ' <span class="muted">· stale</span>' : ""}<br>${st ? `<span class="tag ${st.dir} ${st.type === "CHoCH" ? "choch" : ""}">${st.type} ${st.dir === "bull" ? "↑" : "↓"}</span>` : ""}</div>
       <div class="px" style="position:absolute;right:0;top:22px;background:var(--ink);color:#fff;font-size:10.5px;font-weight:700;padding:1px 5px;z-index:2">${Number(x.ltp).toLocaleString("en-IN", {minimumFractionDigits: 2})} ◂</div>
       <div class="foot"><span><span class="muted">OB</span> <b>${ob ? Math.abs(ob.dist_pct) + "% " + (ob.dist_pct < 0 ? "below" : "above") : "–"}</b><br><span class="muted">LIQ</span> <b>${liq.swept && liq.swept.length ? liq.swept.join(", ") + " swept" : "not swept"}</b></span><span class="exp">${exp}</span></div></div>`;
   }).join("");
@@ -493,19 +494,29 @@ function render() {
   PREV = Object.fromEntries(D.stocks.map(x => [x.sym, [x.from_open, x.disp]]));
   if (H && H.type === "stock") setH({...H});
 }
-async function load() {
-  try {
-    const full = Date.now() - LAST_FULL > 30000;
-    const nd = await (await fetch(full ? "/api/sm/live" : "/api/sm/live?paths=0")).json();
-    if (!nd.stocks || !nd.stocks.length) { $("live").innerHTML = "loading the tape (about a minute)…"; return; }
-    if (full) { LAST_FULL = Date.now(); PATHS = Object.fromEntries(nd.stocks.map(s => [s.sym, s.path])); }
-    const m = nowMin();
-    nd.stocks.forEach(s => { const p = (PATHS[s.sym] = PATHS[s.sym] || []); if (p.length && p.at(-1)[0] >= m) p[p.length - 1] = [p.at(-1)[0], s.from_open]; else p.push([m, s.from_open]); s.path = p; });
-    D = nd;
-    $("live").innerHTML = (D.market === "open" ? '<span class="dot"></span>LIVE · ' : `MARKET ${esc(D.market).toUpperCase()} · `) + new Date(D.time).toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata"}) + (D.errors ? ' <span class="down">· retrying</span>' : "");
-    if (!document.querySelector("#modal[style*=flex]")) render();
-  } catch (e) { $("live").textContent = "server not reachable"; }
+function applyLiveSnapshot(nd) {
+  $("live").textContent = marketFeedLabel(nd.freshness);
+  if (!nd.stocks?.length) return;
+  if (nd.stocks[0].path) PATHS = Object.fromEntries(nd.stocks.map(s => [s.sym, s.path]));
+  const m = nowMin();
+  nd.stocks.forEach(s => {
+    const p = (PATHS[s.sym] = PATHS[s.sym] || []);
+    if (nd.market === "open") {
+      if (p.length && p.at(-1)[0] >= m) p[p.length - 1] = [m, s.from_open];
+      else p.push([m, s.from_open]);
+    }
+    s.path = p;
+  });
+  D = nd;
+  if ((!document.hidden || quoteMonitorDate) && !document.querySelector("#modal[style*=flex]")) {
+    render();
+    recordQuoteDisplay("smart",nd.freshness,!document.hidden);
+  }
 }
+const tapeStream = new EventSource("/api/sm/events" + (quoteMonitorDate ? "?verifyQuotes=" + encodeURIComponent(quoteMonitorDate) : ""));
+tapeStream.onmessage = event => applyLiveSnapshot(JSON.parse(event.data));
+tapeStream.onerror = () => { $("live").textContent = "Smart Money feed disconnected · reconnecting"; };
+window.addEventListener("pagehide", () => tapeStream.close());
 // ---------- the 40 stocks in the tiles: one slow light travels each thread from 09:15 to now, then on along its connector into its tile ----------
 const FX = {t0: performance.now(), last: 0};
 function fxPoint(pts, f) {
@@ -586,8 +597,7 @@ function fastRender() {
 }
 setInterval(() => { if (!RTD || !D) return; RTD = false; relist(); if (!document.querySelector("#modal[style*=flex]")) fastRender(); }, 250);
 new ResizeObserver(() => render()).observe($("stage"));
-load();     // the page's #hash belongs to the Sector Map below
-setInterval(load, 4000);
+
 
 // ---------- pop-up chart with the smart-money layers, live last candle ----------
 let MC, MS, MV, MD = null, MTF = "5m", MSYM = null, MQ = null;
