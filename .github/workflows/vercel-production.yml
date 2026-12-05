@@ -32,6 +32,29 @@ jobs:
             fi
           done
 
+      - name: Verify access to the production project
+        shell: bash
+        run: |
+          project="$(mktemp)"
+          trap 'rm -f "$project"' EXIT
+          team_query=()
+          if [[ "$VERCEL_ORG_ID" == team_* ]]; then
+            team_query=(--data-urlencode "teamId=$VERCEL_ORG_ID")
+          fi
+          status="$(curl --silent --show-error --max-time 20 --output "$project" --write-out '%{http_code}' \
+            --get "${team_query[@]}" --header "Authorization: Bearer $VERCEL_TOKEN" \
+            "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID")"
+          case "$status" in
+            200) ;;
+            401) echo "::error::Vercel rejected VERCEL_TOKEN. Replace it with a valid access token."; exit 1 ;;
+            403|404) echo "::error::Vercel project lookup returned HTTP $status. Check that the token scope, organization ID and project ID all belong to marketlabtrade."; exit 1 ;;
+            *) echo "::error::Vercel project lookup returned HTTP $status."; exit 1 ;;
+          esac
+          if ! jq -e '.name == "marketlabtrade"' "$project" >/dev/null; then
+            echo "::error::VERCEL_PROJECT_ID does not identify the marketlabtrade project."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
