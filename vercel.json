@@ -1,12 +1,39 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
-    "dashboard": {"root": ".", "runtime": "container", "entrypoint": "Dockerfile", "command": ["python", "-u", "app.py", "--web"]}
+    "dashboard": {
+      "root": ".",
+      "runtime": "container",
+      "entrypoint": "Dockerfile",
+      "command": [
+        "python",
+        "-u",
+        "app.py",
+        "--web"
+      ]
+    }
   },
   "daemons": {
-    "market-data": {"root": ".", "entrypoint": "Dockerfile", "command": ["python", "-u", "app.py", "--worker"]}
+    "market-data": {
+      "root": ".",
+      "entrypoint": "Dockerfile",
+      "command": [
+        "python",
+        "-u",
+        "app.py",
+        "--worker"
+      ],
+      "instances": {
+        "bom1": 1
+      }
+    }
   },
   "rewrites": [
-    {"source": "/(.*)", "destination": {"service": "dashboard"}}
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "dashboard"
+      }
+    }
   ]
 }
