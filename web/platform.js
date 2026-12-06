@@ -327,20 +327,67 @@ function overviewQuote(name, row = {}) {
   return overviewCard(name, row.price == null ? "—" : overviewNumber.format(row.price), row.change_pct, stamp + lag);
 }
 
+function giftOverviewCard(row, spread) {
+  const card = overviewQuote("GIFT NIFTY", row);
+  if (row?.price) card.lastElementChild.append(" · " + (row.source || "Upstox"));
+  if (row?.price_kind) card.lastElementChild.append(" · " + row.price_kind);
+  const points = spread?.points;
+  const delta = overviewText("small", Number.isFinite(points)
+    ? `${points > 0 ? "+" : ""}${overviewNumber.format(points)} pts vs NIFTY 50`
+    : "NIFTY 50 point difference unavailable");
+  delta.className = "overview-spread";
+  if (Number.isFinite(points)) {
+    delta.dataset.tone = points > 0 ? "up" : points < 0 ? "down" : "";
+    delta.title = "NIFTY 50 quote · " + overviewTime.format(new Date(spread.nifty_time)) + " IST";
+  }
+  card.append(delta);
+  return card;
+}
+
+function overviewHypothesis(title, result, tone) {
+  const card = overviewCard(title, result.label, result.pct, result.note, tone);
+  card.classList.add("overview-outlook");
+  if (Number.isFinite(result.confidence)) {
+    const confidence = overviewText("small", `Signal confidence ${result.confidence}/100`);
+    confidence.className = "overview-spread";
+    confidence.title = "Based on signal coverage and agreement. This score is uncalibrated.";
+    card.append(confidence);
+  }
+  return card;
+}
+
 function renderOverview(data) {
   const {quotes, benchmarks, flows, gap, sentiment} = data;
   const tone = label => ({ "Gap up": "up", "Gap down": "down", Bullish: "up", Bearish: "down" })[label];
   document.getElementById("overview-strip").replaceChildren(
-    ...["SENSEX", "GIFT NIFTY"].map(name => overviewQuote(name, quotes[name])),
-    overviewCard(data.phase === "open" ? "NIFTY opening gap" : "NIFTY opening outlook",
-      gap.label, gap.pct, gap.note, tone(gap.label)),
-    overviewCard("Market sentiment", sentiment.label, null, sentiment.note, tone(sentiment.label)),
+    overviewQuote("SENSEX", quotes.SENSEX),
+    giftOverviewCard(quotes["GIFT NIFTY"], data.gift_spread),
+    overviewHypothesis(data.phase === "open" ? "NIFTY opening gap" : "NIFTY opening outlook", gap, tone(gap.label)),
+    overviewHypothesis("Market sentiment", sentiment, tone(sentiment.label)),
     ...benchmarks.filter(name => name !== "SENSEX" && name !== "GIFT NIFTY")
       .map(name => overviewQuote(name === "NIFTY" ? "NIFTY 50" : name, quotes[name]))
   );
-  document.querySelectorAll("#overview-strip article:nth-child(3), #overview-strip article:nth-child(4)")
-    .forEach(card => card.classList.add("overview-outlook"));
-  document.getElementById("overview-global").replaceChildren(...data.global.map(name => overviewQuote(name, quotes[name])));
+  const globalContext = {
+    "S&P 500": ["United States", "broad risk appetite"],
+    "Dow Jones": ["United States", "sentiment in industrials and other cyclical stocks"],
+    "Nasdaq": ["United States", "sentiment in Indian IT shares"],
+    "FTSE 100": ["United Kingdom", "sentiment in energy and commodity shares"],
+    "DAX": ["Germany", "sentiment in autos and industrials"],
+    "CAC 40": ["France", "sentiment in European and Indian cyclicals"],
+    "Nikkei 225": ["Japan", "Asian risk appetite before India opens"],
+    "Hang Seng": ["Hong Kong", "sentiment in Asian equities and Indian metals"],
+  };
+  document.getElementById("overview-global").replaceChildren(...data.global.map(name => {
+    const [country, channel] = globalContext[name] || [];
+    const quote = quotes[name];
+    const card = overviewQuote(country ? `${name} (${country})` : name, quote);
+    if (channel && Number.isFinite(quote?.change_pct)) {
+      const bias = quote.change_pct >= 0.25 ? "Potential support for"
+        : quote.change_pct <= -0.25 ? "Potential pressure on" : "Limited directional cue for";
+      card.append(overviewText("small", `${bias} ${channel} next session.`));
+    }
+    return card;
+  }));
   const flowContainer = document.getElementById("overview-flows");
   if (Object.keys(flows).length) {
     const table = document.createElement("table");
@@ -387,7 +434,7 @@ async function refreshOverview() {
     renderOverview(await response.json());
   } catch {
     document.getElementById("overview-status").textContent = "Market overview unavailable. Waiting for the next refresh.";
-    document.querySelectorAll("#overview-strip article > small:last-child").forEach(
+    document.querySelectorAll("#overview-strip article > small:nth-child(3)").forEach(
       item => { item.textContent = "Refresh failed · last available value"; }
     );
   }

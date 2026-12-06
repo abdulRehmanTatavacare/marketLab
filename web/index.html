@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <script src="/live-feed.js"></script>
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
-<link rel="stylesheet" href="/platform.css?v=9">
-<script src="/platform.js?v=12" defer></script>
+<link rel="stylesheet" href="/platform.css?v=10">
+<script src="/platform.js?v=16" defer></script>
 <link rel="stylesheet" href="/pro-desk.css?v=1">
 </head>
 <body>
@@ -79,9 +79,13 @@
       <div class="overview-columns">
         <div><h2>Global indices</h2><div id="overview-global" class="overview-global"></div></div>
         <div><h2>FII / DII cash flows</h2><div id="overview-flows" tabindex="0" role="region" aria-label="FII and DII cash flows table"></div>
+          <p>Daily stock-level FII/FPI and DII rankings are unavailable in this feed.
+            <a href="https://www.nseindia.com/report-detail/display-bulk-and-block-deals" target="_blank" rel="noopener noreferrer">NSE disclosed bulk and block deals</a>
+            · <a href="https://www.cdslindia.com/Publications/EquityDataFII.html" target="_blank" rel="noopener noreferrer">CDSL historical FPI equity trades</a>
+          </p>
         <small>NSE provisional daily figures · NSE, BSE and MSEI combined</small></div>
       </div>
-      <p class="overview-method">Opening outlook uses GIFT NIFTY’s move since the last Indian cash close, with a flat band of ±0.35%. Sentiment weights regional equity moves, fresh domestic or offshore cues, and the latest eligible cash flows.</p>
+      <p class="overview-method">Opening outlook uses GIFT NIFTY’s move since the last Indian cash close, with a flat band of ±0.35%. Sentiment uses regional equity moves, NIFTY price structure, and fresh domestic or offshore cues. FII/DII flows are shown as context only.</p>
     </details>
   </section>
   <div class="module" id="personal-host" hidden></div>

@@ -388,3 +388,5 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
   #chat-modal { width: 100%; inset-inline: 0; }
   :root[data-chart-open] #chat-modal { top: auto; height: 48dvh; border-top: 1px solid var(--border); }
 }
+
+.overview-spread { display: block; margin-top: 6px; font-weight: 650; overflow-wrap: anywhere; }
