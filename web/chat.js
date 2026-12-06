@@ -2,11 +2,12 @@
 
 const get = id => document.getElementById(id);
 const storageKey = "market-lab-chat-v1";
-let messages = [];
-try {
-  const saved = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
-  if (Array.isArray(saved)) messages = saved.slice(-14);
-} catch {}
+let accountKey = "";
+let session;
+const sessions = new Map();
+const historyDate = new Intl.DateTimeFormat("en-IN", {
+  dateStyle:"medium", timeStyle:"short", timeZone:"Asia/Kolkata"
+});
 
 const sourceLabels = {dividends:"NSE dividend calendar", platform_data:"Market Lab dashboard data", market:"Market data", options:"Options reports", compare_options:"Saved options comparison", options_chain:"Upstox options chain", intraday_setups:"NIFTY and SENSEX setups", intraday_pcr:"Intraday PCR archive and replay", research:"Research",
   signals:"Daily signals", strategy_lab:"Strategy Lab", jobs:"Job status", propose_job:"Job proposal"};
@@ -113,14 +114,129 @@ function formatReply(box, content) {
   }
 }
 
-function persist() {
-  try { sessionStorage.setItem(storageKey, JSON.stringify(messages)); } catch {}
+function historyWarning(text) {
+  const status = get("history-status");
+  status.textContent = text;
+  status.hidden = !text;
+}
+
+function persistSession(active = false) {
+  if (!accountKey) return false;
+  try {
+    localStorage.setItem(accountKey + ":session:" + session.id, JSON.stringify(session));
+    if (active) localStorage.setItem(accountKey + ":active", session.id);
+    historyWarning("");
+    return true;
+  } catch {
+    historyWarning("Chat history could not be saved in this browser.");
+    return false;
+  }
+}
+
+function renderHistory() {
+  const rows = [...sessions.values()]
+    .filter(item => item.messages.length || item.draft || item === session)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  get("history-panel").replaceChildren(...rows.map(item => {
+    const button = chatElement("button", "", "history-item");
+    button.type = "button";
+    button.disabled = busy;
+    button.setAttribute("aria-current", String(item === session));
+    const title = item.messages.find(msg => msg.role === "user")?.content || item.draft || "Untitled chat";
+    button.append(chatElement("strong", title.replace(/\s+/g, " ").slice(0, 76)),
+      chatElement("small", historyDate.format(item.updatedAt) + " IST"));
+    button.addEventListener("click", () => {
+      if (busy) return;
+      showSession(item);
+      toggleHistory(false);
+      get("question").focus();
+    });
+    return button;
+  }));
+}
+
+function toggleHistory(open) {
+  get("history-toggle").setAttribute("aria-expanded", String(open));
+  get("history-panel").hidden = !open;
+  if (open) renderHistory();
+}
+
+function showSession(item) {
+  session = item;
+  get("session-id").textContent = "Session " + item.id;
+  for (const box of get("thread").querySelectorAll(".message")) box.remove();
+  get("welcome").hidden = false;
+  get("question").value = item.draft || "";
+  for (const msg of item.messages) message(msg.role, msg.content, msg.components, msg.tools);
+  persistSession(true);
+  updateComposer();
+}
+
+function newSession() {
+  const id = crypto.randomUUID();
+  const item = {id, updatedAt:Date.now(), messages:[], draft:""};
+  sessions.set(id, item);
+  showSession(item);
+}
+
+function saveDraft() {
+  if (!session || busy) return;
+  session.draft = get("question").value;
+  session.updatedAt = Date.now();
+  persistSession();
+}
+
+async function restoreChats() {
+  let active;
+  let legacy = [];
+  try {
+    const {chat_scope:scope} = await api("/api/auth/me");
+    if (!scope) throw new Error("Chat history is unavailable.");
+    accountKey = "market-lab-chat-v2:" + scope;
+    const prefix = accountKey + ":session:";
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(prefix)) continue;
+      try {
+        const item = JSON.parse(localStorage.getItem(key));
+        if (item.id !== key.slice(prefix.length) || !Array.isArray(item.messages) ||
+            !Number.isFinite(item.updatedAt)) continue;
+        sessions.set(item.id, item);
+      } catch {}
+    }
+    active = sessions.get(localStorage.getItem(accountKey + ":active"));
+    const old = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
+    if (Array.isArray(old)) {
+      legacy = old.filter(item => item && ["user","assistant"].includes(item.role) && typeof item.content === "string");
+    }
+  } catch {
+    accountKey = "";
+  }
+  if (active) showSession(active);
+  else newSession();
+  if (legacy.length) {
+    const id = crypto.randomUUID();
+    const imported = {id, updatedAt:Date.now(), messages:legacy, draft:""};
+    const current = session;
+    sessions.set(id, imported);
+    session = imported;
+    const saved = persistSession(!active);
+    if (saved) {
+      try { sessionStorage.removeItem(storageKey); } catch {}
+    }
+    showSession(active ? current : imported);
+  }
+  if (!accountKey) historyWarning("Chat history is unavailable in this browser session.");
 }
 
 function updateComposer() {
-  get("send").disabled = !configured || busy;
-  get("new-chat").disabled = busy;
+  const disabled = !session || busy;
+  get("send").disabled = !configured || disabled;
+  get("new-chat").disabled = disabled;
+  get("history-toggle").disabled = disabled;
+  get("question").readOnly = disabled;
   get("compose").setAttribute("aria-busy", String(busy));
+  if (!get("history-panel").hidden) renderHistory();
 }
 
 function actionButton(action, label) {
@@ -175,13 +291,18 @@ async function refreshStatus() {
   }
 }
 
-window.addEventListener("message", event => {
+const chatsReady = restoreChats();
+
+window.addEventListener("message", async event => {
   if (event.origin !== location.origin || event.source !== window.parent ||
       event.data?.type !== "market-lab:chart-draft" || typeof event.data.prompt !== "string") return;
+  await chatsReady;
+  if (busy) return;
   const input = get("question");
   if (input.value !== event.data.prompt) {
     input.value = [input.value.trim(), event.data.prompt].filter(Boolean).join("\n\n").slice(0, input.maxLength);
   }
+  saveDraft();
   input.focus();
   event.source.postMessage({type:"market-lab:chart-draft-received", prompt:event.data.prompt}, location.origin);
 });
@@ -189,6 +310,11 @@ window.addEventListener("message", event => {
 window.addEventListener("keydown", event => {
   if (event.key !== "Escape" || window.parent === window) return;
   event.preventDefault();
+  if (!get("history-panel").hidden) {
+    toggleHistory(false);
+    get("history-toggle").focus();
+    return;
+  }
   window.parent.postMessage({type:"market-lab:close-chat"}, location.origin);
 });
 
@@ -196,13 +322,15 @@ get("ideas").addEventListener("click", event => {
   const prompt = event.target.closest("button")?.dataset.prompt;
   if (!prompt) return;
   get("question").value = prompt;
+  saveDraft();
   get("question").focus();
 });
 
 get("compose").addEventListener("submit", async event => {
   event.preventDefault();
   const question = get("question").value.trim();
-  if (!question || busy || !configured) return;
+  if (!question || !session || busy || !configured) return;
+  saveDraft();
   get("chat-retry-error")?.remove();
   busy = true;
   updateComposer();
@@ -211,12 +339,13 @@ get("compose").addEventListener("submit", async event => {
   pending.classList.add("pending");
   get("question").value = "";
   try {
-    const history = [...messages, {role:"user", content:question}].slice(-15).map(({role,content}) => ({role,content}));
+    const history = [...session.messages, {role:"user", content:question}].slice(-15).map(({role,content}) => ({role,content:content.slice(0, 5000)}));
     const data = await api("/api/chat", {messages:history});
     pending.remove();
-    messages.push({role:"user", content:question}, {role:"assistant", content:data.answer.slice(0, 5000), tools:data.tools, components:data.components});
-    if (messages.length > 14) messages.splice(0, messages.length - 14);
-    persist();
+    session.messages.push({role:"user", content:question}, {role:"assistant", content:data.answer, tools:data.tools, components:data.components});
+    session.draft = "";
+    session.updatedAt = Date.now();
+    persistSession();
     const box = message("assistant", data.answer, data.components, data.tools);
     const controls = document.createElement("div");
     controls.className = "reply-actions";
@@ -237,22 +366,20 @@ get("compose").addEventListener("submit", async event => {
   }
 });
 
-for (const item of messages) {
-  if (item && ["user","assistant"].includes(item.role) && typeof item.content === "string") message(item.role,item.content,item.components,item.tools);
-}
+get("history-toggle").addEventListener("click", () => toggleHistory(get("history-panel").hidden));
 get("new-chat").addEventListener("click", () => {
-  messages = [];
-  persist();
-  for (const box of get("thread").querySelectorAll(".message")) box.remove();
-  get("welcome").hidden = false;
-  get("question").value = "";
+  if (busy || !session) return;
+  if (session.messages.length || session.draft) newSession();
+  toggleHistory(false);
   get("question").focus();
 });
+get("question").addEventListener("input", saveDraft);
 get("question").addEventListener("keydown",event => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
     get("compose").requestSubmit();
   }
 });
+updateComposer();
 refreshStatus();
 setInterval(() => { if (!document.hidden) refreshStatus(); }, 5000);

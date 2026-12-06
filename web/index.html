@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <script src="/live-feed.js"></script>
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
-<link rel="stylesheet" href="/platform.css?v=10">
+<link rel="stylesheet" href="/platform.css?v=11">
 <script src="/platform.js?v=16" defer></script>
 <link rel="stylesheet" href="/pro-desk.css?v=1">
 </head>
@@ -23,9 +23,14 @@
       <div id="global-search-results" hidden></div>
     </form>
     <div class="platform-actions">
-      <button id="upstox-connect" class="platform-button" type="button">Sign in to Upstox</button>
-      <button id="market-logout" class="platform-button" type="button">Sign out</button>
       <button id="chat-toggle" class="platform-button primary" type="button" aria-haspopup="dialog" aria-controls="chat-modal" aria-expanded="false">Chat</button>
+      <button id="upstox-connect" class="platform-button broker-button" type="button" aria-label="Sign in to Upstox">
+        <span>Sign in to</span><img src="/upstox-wordmark.svg" alt="" width="68" height="21">
+      </button>
+      <details class="account-actions">
+        <summary class="platform-button">Account</summary>
+        <div><button id="market-logout" class="platform-button" type="button">Sign out</button></div>
+      </details>
     </div>
   </div>
   <p id="upstox-connect-status" class="connection-feedback" role="status"></p>
@@ -101,6 +106,15 @@
   <div class="module" id="long-term-host" hidden></div>
 </main>
 <script>
+const accountActions = document.querySelector(".account-actions");
+document.addEventListener("click", event => {
+  if (!accountActions.contains(event.target)) accountActions.open = false;
+});
+accountActions.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || !accountActions.open) return;
+  accountActions.open = false;
+  accountActions.querySelector("summary").focus();
+});
 document.getElementById("market-logout").addEventListener("click", async event => {
   const button = event.currentTarget;
   button.disabled = true;

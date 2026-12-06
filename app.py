@@ -3,6 +3,7 @@ Sector Map (sectors, the stocks inside, one stock up close) below, on one page.
 Run ./run.sh, then open http://localhost:8810.
 
 Two data engines run side by side: sm/ (the Smart Money tape) and sx/ (the Sector Map)."""
+from hashlib import sha256
 import json
 import re
 import threading
@@ -988,7 +989,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return super().do_GET()
             return self.send_json({"error": "Sign in to Market Lab."}, 401)
         if u.path == "/api/auth/me":
-            return self.send_json({"personal_space": ACCOUNTS.has_personal_space(username)})
+            return self.send_json({"personal_space": ACCOUNTS.has_personal_space(username),
+                                   "chat_scope": sha256(f"market-lab-chat:{username}".encode()).hexdigest()})
         if (u.path.startswith("/api/personal/") or u.path == "/personal.html") and not ACCOUNTS.has_personal_space(username):
             return self.send_json({"error": "Personal Space is private."}, 403)
         try:

@@ -9,6 +9,14 @@
 body{margin:0;background: var(--desk-canvas);color: var(--desk-text);font:14px var(--desk-body)}
 main{height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
 header,footer{background: var(--desk-surface);padding:17px 20px}
+.chat-controls{display:flex;align-items:center;gap:6px}
+.chat-controls button{min-height:36px;color:var(--desk-text)}
+#new-chat{color:var(--desk-gold)}
+#session-id{display:block;font:11px var(--desk-mono);color:var(--desk-muted);overflow-wrap:anywhere}
+#history-panel{max-height:min(30dvh,240px);overflow:auto;padding:5px;margin:8px -5px 0}
+.history-item{display:grid;gap:4px;width:100%;text-align:left;overflow-wrap:anywhere;color:var(--desk-text);margin-bottom:5px}
+.history-item small{color:var(--desk-muted)}
+.history-item[aria-current="true"]{border-color:var(--desk-gold)}
 .heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
 .message pre{white-space:pre-wrap;overflow-wrap:anywhere}.message-table{overflow:auto;margin:8px 0}
 .message table{border-collapse:collapse;font-size:12px;text-align:left;min-width:100%;white-space:nowrap}
@@ -84,13 +92,22 @@ form button{background:var(--desk-gold);color:var(--desk-canvas);border-color:va
 form button:hover{background:var(--desk-text)}
 </style>
 <script src="/chat-components.js?v=2" defer></script>
-<script src="/chat.js?v=6" defer></script>
+<script src="/chat.js?v=7" defer></script>
 <link rel="stylesheet" href="/pro-desk.css?v=1">
 </head>
 <body>
 <main>
   <header>
-    <div class="heading"><h1>Market Lab Chat</h1><button type="button" id="new-chat">New chat</button></div>
+    <div class="heading">
+      <h1>Market Lab Chat</h1>
+      <div class="chat-controls">
+        <button type="button" id="history-toggle" aria-expanded="false" aria-controls="history-panel" disabled>History</button>
+        <button type="button" id="new-chat" disabled>New chat</button>
+      </div>
+    </div>
+    <span id="session-id"></span>
+    <div id="history-panel" role="region" aria-label="Chat history" hidden></div>
+    <p id="history-status" class="small" role="status" hidden></p>
     <p id="status" role="status">Checking OpenAI connection settings…</p>
     <details>
       <summary>Platform jobs</summary>

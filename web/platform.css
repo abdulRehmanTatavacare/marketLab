@@ -390,3 +390,22 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 }
 
 .overview-spread { display: block; margin-top: 6px; font-weight: 650; overflow-wrap: anywhere; }
+
+.platform-actions { justify-content: flex-end; margin-left: auto; flex-wrap: nowrap; }
+.platform-actions > button, .account-actions > summary { min-height: 38px; white-space: nowrap; }
+.broker-button { display: inline-flex; align-items: center; gap: 7px; }
+.broker-button img { display: block; background: #fff; padding: 1px 4px; border-radius: 3px; }
+.account-actions { position: relative; }
+.account-actions > summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; }
+.account-actions > summary::-webkit-details-marker { display: none; }
+.account-actions > summary::after { content: "▾"; font-size: .8em; }
+.account-actions > div { position: absolute; z-index: 5; right: 0; top: calc(100% + 6px); padding: 5px; background: var(--desk-surface); border: 1px solid var(--desk-line); border-radius: 4px; }
+.account-actions button { min-width: 104px; }
+@media (max-width: 580px) {
+  .platform-actions { gap: 5px; }
+  .platform-actions > button, .account-actions > summary { padding-inline: 8px; }
+  .broker-button > span { display: none; }
+}
+@media (max-width: 390px) {
+  .platform-actions { margin-left: 0; flex-wrap: wrap; }
+}
