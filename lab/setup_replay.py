@@ -138,7 +138,7 @@ def candidate(rows, old, expiry, start, end, bias, spot, signal_time):
     return None
 
 
-def trade(symbol, signal, contract, bars, reference, target_index, strategy="opening-range"):
+def trade(symbol, signal, contract, bars, reference, target_index, strategy="opening-range", *, exit_time=None, strict_minutes=False):
     day = signal.date()
     lot, tick = int(contract["lot_size"]), float(contract["tick_size"]) / 100
     levels = rules.levels(symbol, reference, reference, lot, tick, day, strategy)
@@ -150,15 +150,17 @@ def trade(symbol, signal, contract, bars, reference, target_index, strategy="ope
         return None, "entry_limit_missed"
     target = levels["targets"][target_index]["premium"]
     stop = levels["stop"]
-    deadline = signal.replace(hour=15, minute=20)
+    deadline = signal.replace(hour=exit_time.hour, minute=exit_time.minute) if exit_time else signal.replace(hour=15, minute=20)
     if strategy in ("dow", "dow-pullback"):
         deadline = min(deadline, signal + pd.Timedelta(minutes=rules.DOW_HOLD_MINUTES))
-    path = bars.loc[signal:signal.replace(hour=15, minute=29)]
+    path = bars.loc[signal:deadline if strict_minutes else signal.replace(hour=15, minute=29)]
     gap_minutes = 0
     previous = signal - ONE_MINUTE
     for stamp, bar in path.iterrows():
         gap_minutes += max(0, int((stamp - previous) / ONE_MINUTE) - 1)
         previous = stamp
+        if strict_minutes and gap_minutes:
+            return None, "missing_exit_candle"
         if stamp >= deadline:
             raw_exit, reason = float(bar.open), "Timed exit"
         elif bar.open <= stop:

@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <script src="/live-feed.js"></script>
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
-<link rel="stylesheet" href="/platform.css?v=11">
-<script src="/platform.js?v=16" defer></script>
+<link rel="stylesheet" href="/platform.css?v=13">
+<script src="/platform.js?v=26" defer></script>
 <link rel="stylesheet" href="/pro-desk.css?v=1">
 </head>
 <body>
@@ -45,17 +45,19 @@
     <a href="#home">Home</a>
     <a href="#personal-host" hidden>Personal Space</a>
     <a href="#sector-host">Sector Map</a>
+    <a href="#ipo-host">IPO Rankings</a>
+    <a href="#dividends-host">Dividends</a>
+    <a href="#events-host">News &amp; Events</a>
     <span class="rail-group" aria-hidden="true">Trading</span>
     <a href="#lab-host">Swing Trading</a>
     <a href="#setups-host">Intraday Setups</a>
+    <a href="#scalper-host">Morning Scalper</a>
     <a href="#chain-host">Option Chain</a>
     <details class="research-nav">
       <summary>Research</summary>
       <div class="research-nav-links">
         <a href="#gap-host">Opening Gap Backtest</a>
         <a href="#options-host">Options Backtests</a>
-        <a href="#events-host">News &amp; Events</a>
-        <a href="#dividends-host">Dividends</a>
         <a href="#long-term-host">Long-Term Research</a>
       </div>
     </details>
@@ -90,8 +92,19 @@
           </p>
         <small>NSE provisional daily figures · NSE, BSE and MSEI combined</small></div>
       </div>
-      <p class="overview-method">Opening outlook uses GIFT NIFTY’s move since the last Indian cash close, with a flat band of ±0.35%. Sentiment uses regional equity moves, NIFTY price structure, and fresh domestic or offshore cues. FII/DII flows are shown as context only.</p>
+      <p class="overview-method">The next-session opening outlook weighs GIFT NIFTY, recent global markets, NIFTY price structure, and comparable historical opens. During trading, the card shows the actual opening gap. Sentiment uses regional equities, price structure, and fresh domestic or offshore cues. FII/DII flows are shown as context only.</p>
     </details>
+  </section>
+  <section id="market-breadth" class="market-overview daily-bulletin" aria-labelledby="breadth-title" hidden>
+    <header><h2 id="breadth-title">Market breadth</h2><span>NIFTY 500</span></header>
+    <p id="breadth-status" role="status">Loading market breadth…</p>
+    <p id="breadth-reading" class="overview-method" hidden></p>
+    <div id="breadth-grid" class="bulletin-grid"></div>
+  </section>
+  <section id="daily-bulletin" class="market-overview daily-bulletin" aria-labelledby="bulletin-title" hidden>
+    <header><h2 id="bulletin-title">Today’s Bulletin</h2><time id="bulletin-date"></time></header>
+    <p id="bulletin-status" role="status">Loading today’s agenda…</p>
+    <div id="bulletin-grid" class="bulletin-grid"></div>
   </section>
   <div class="module" id="personal-host" hidden></div>
   <div class="module" id="gap-host" hidden></div>
@@ -99,9 +112,11 @@
   <div class="module" id="sector-host" hidden></div>
   <div class="module" id="lab-host" hidden></div>
   <div class="module" id="setups-host" hidden></div>
+  <div class="module" id="scalper-host" hidden></div>
   <div class="module" id="chain-host" hidden></div>
   <div class="module" id="options-host" hidden></div>
   <div class="module" id="events-host" hidden></div>
+  <div class="module" id="ipo-host" hidden></div>
   <div class="module" id="dividends-host" hidden></div>
   <div class="module" id="long-term-host" hidden></div>
 </main>

@@ -76,6 +76,15 @@ table.lb{width:100%;border-collapse:collapse;font-size:11.5px}
 @media (max-width:1000px){.grid,.g3{grid-template-columns:1fr}.prof{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .chart-question{margin-block:8px;border:1px solid var(--desk-gold);border-radius:4px;background:var(--desk-gold-surface);color:var(--desk-gold);padding:6px 10px;cursor:pointer}
 .chart-question[hidden]{display:none}
+.day-watch{margin-top:16px}
+.day-watch .sec{margin:0}
+.day-watch-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:9px;margin:10px 0}
+.day-watch-grid article{min-width:0;background:var(--desk-raised);padding:10px;border:1px solid var(--line);border-radius:4px;overflow-wrap:anywhere}
+.day-watch-grid h3{margin:0 0 4px}
+.day-watch-grid button{font:inherit;color:var(--desk-gold);background:none;border:0;padding:0;text-align:left;cursor:pointer}
+.day-watch-grid .day-price{font-size:1.25rem;font-weight:700}
+.day-watch-grid a{color:var(--desk-gold)}
+.day-watch-grid p{margin:5px 0;line-height:1.45}
 </style>
 <link rel="stylesheet" href="/pro-desk.css?v=1">
 </head>
@@ -86,6 +95,16 @@ table.lb{width:100%;border-collapse:collapse;font-size:11.5px}
       <div class="sub">Holds of 2–40 days in delivery, tested on 5 years of NSE stocks after every cost. Click any stock on this page: its chart opens on the daily view with every past trade, the setup right now and its risk:reward.</div></div>
     <div class="badges" id="badges"></div>
   </div>
+  <section class="card day-watch" aria-labelledby="day-watch-title">
+    <h2 class="sec" id="day-watch-title">Today’s 3–5% upside watchlist</h2>
+    <p class="sub">Up to 10 liquid NIFTY 500 stocks. Historical reach is measured from the previous close to the session high.</p>
+    <p id="day-watch-status" role="status">Loading the daily screen…</p>
+    <p class="sub" id="day-watch-market"></p>
+    <div id="day-watch-grid" class="day-watch-grid"></div>
+    <details><summary>How stocks are ranked</summary>
+      <p class="sub">The screen weighs historical upside reach, 5-session strength versus NIFTY 50, volume, proximity to a 20-session high, sector peers, and recent company catalysts where available. Broad market sentiment adjusts the ranking in bearish conditions. These are candidates to watch. Historical reach does not account for executable entries, exits, or costs.</p>
+    </details>
+  </section>
   <div class="verdict" id="verdict">Loading…</div>
 
   <div class="grid">
@@ -137,6 +156,62 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
 const sg = v => v == null ? "–" : (v > 0 ? "+" : "") + v;
 const show = (sym, strat) => (window.openMarketLabChart || window.labShow)?.(sym, strat || "candidate", "1d");
+const dayRupees = new Intl.NumberFormat("en-IN", {style:"currency", currency:"INR"});
+function dayPriceTime(value) {
+  if (!value.includes("T")) return value;
+  return new Intl.DateTimeFormat("en-IN", {timeZone:"Asia/Kolkata", day:"numeric", month:"short",
+    hour:"2-digit", minute:"2-digit", hour12:false}).format(new Date(value)) + " IST";
+}
+function dayNode(tag, content, className) {
+  const node = document.createElement(tag);
+  node.textContent = content;
+  if (className) node.className = className;
+  return node;
+}
+async function loadDayWatchlist() {
+  try {
+    const response = await fetch("/api/lab/daily-watchlist", {cache:"no-store"});
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    const details = [data.session && `For ${data.session}`, data.data_session && `Price data through ${data.data_session}`,
+      Number.isFinite(data.nifty_5d) && `NIFTY 50 over five sessions ${sg(data.nifty_5d)}%`,
+      data.market_bias && `Market bias ${data.market_bias.toLowerCase()}`, data.note].filter(Boolean);
+    $("day-watch-status").textContent = details.join(" · ");
+    $("day-watch-market").textContent = data.market_note || "";
+    $("day-watch-grid").replaceChildren(...data.picks.map(row => {
+      const card = document.createElement("article");
+      const title = document.createElement("h3");
+      const chart = dayNode("button", row.symbol);
+      chart.type = "button";
+      chart.addEventListener("click", () => show(row.symbol));
+      title.append(chart);
+      card.append(title, dayNode("p", row.name + " · " + row.industry,"muted"),
+        dayNode("p", `${dayRupees.format(row.price)}`, "day-price"),
+        dayNode("p", `${row.price_label} · ${dayPriceTime(row.price_at)}`, "muted"),
+        dayNode("p", `3–5% upside scenario · ${dayRupees.format(row.move_3)}–${dayRupees.format(row.move_5)}`),
+        dayNode("p", `From ${dayRupees.format(row.move_base)} close · ${row.move_base_date}`, "muted"),
+        dayNode("p", `Reached +3% on ${row.hit3}% and +5% on ${row.hit5}% of ${row.sample} prior sessions.`),
+        dayNode("p", `5-session relative strength ${sg(row.relative)} pp · Volume ${row.volume_ratio}× median`),
+        dayNode("p", `${sg(row.breakout_pct)}% vs prior 20-session high · ₹${row.turnover_cr} cr median daily turnover`,"muted"));
+      const headline = row.catalyst;
+      if (headline && /^https:\/\//i.test(headline.link || "")) {
+        const link = dayNode("a", `${headline.direction === "positive" ? "Positive" : "Negative"} catalyst · ${headline.title}`);
+        link.href = headline.link;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        card.append(link);
+      }
+      return card;
+    }));
+  } catch {
+    $("day-watch-status").textContent = "The daily watchlist is temporarily unavailable.";
+    $("day-watch-market").textContent = "";
+    $("day-watch-grid").replaceChildren();
+  }
+}
+loadDayWatchlist();
+setInterval(loadDayWatchlist, 60000);
+
 let SWD = null, SWC = null, SWH = null, PREV = "";
 
 async function load() {

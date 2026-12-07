@@ -12,7 +12,7 @@ from urllib.parse import quote, urlencode
 from urllib3.exceptions import HTTPError as ConnectionError
 
 from sx import market
-from . import bars, upstox_market as up
+from . import bars, closing_outlook, upstox_market as up
 
 GIFT = "GLOBAL_INDEX|SGX NIFTY"
 GIFT_FALLBACK_URL = "https://www.kotakneo.com/indices/global-indices/gift-nifty/"
@@ -233,6 +233,18 @@ def completed_cash_session(now):
     return day
 
 
+def outlook_session(now, phase):
+    day = now.date()
+    if phase == "open":
+        return {"date": day.isoformat(), "mode": "live"}
+    if now.time() >= clock(15, 30):
+        day += timedelta(days=1)
+    holidays = market.holidays()
+    while not market.is_trading_day(day, holidays):
+        day += timedelta(days=1)
+    return {"date": day.isoformat(), "mode": "forecast"}
+
+
 def nifty_structure(now, nifty, tick):
     day = completed_cash_session(now)
     history = nifty_history(int(tick // 300))
@@ -267,7 +279,7 @@ def evidence_score(votes, possible_weight):
     return direction, round(100 * (weight / possible_weight) * agreement)
 
 
-def opening_hypothesis(gap, structure, gift, now, phase):
+def opening_hypothesis(gap, structure, gift, now, phase, *, global_move=None):
     if phase == "open":
         return gap
     votes, notes = [], []
@@ -294,34 +306,54 @@ def opening_hypothesis(gap, structure, gift, now, phase):
                 basis = 100 * (gift["price"] / structure["close"] - 1)
                 votes.append((1 if basis >= LIVE_GAP_THRESHOLD else -1 if basis <= -LIVE_GAP_THRESHOLD else 0, 1))
                 notes.append(f"GIFT futures vs cash close {basis:+.2f}% ({stamp:%d %b %H:%M} IST)")
+    # Regional moves corroborate the opening cues. Alone they are a market
+    # sentiment input, with no direct basis for an opening gap call.
     if not votes:
         return gap
-    direction, confidence = evidence_score(votes, 5)
+    if global_move is not None:
+        votes.append((1 if global_move >= THRESHOLD else -1 if global_move <= -THRESHOLD else 0, 1))
+        notes.append(f"regional indices {global_move:+.2f}%")
+    direction, confidence = evidence_score(votes, 6 if global_move is not None else 5)
     return {"label": {-1: "Gap down", 0: "Flat", 1: "Gap up"}[direction],
             "confidence": confidence, "note": " · ".join(notes)}
 
 
-def sentiment(now, quotes, flows, phase, gap, structure=None, *, score_flows=False):
-    def recent(row, seconds):
-        return row.get("change_pct") is not None and row.get("time") and (
-            0 <= (now - datetime.fromisoformat(row["time"])).total_seconds() <= seconds
-        )
+def recent_change(row, now, seconds):
+    return row.get("change_pct") is not None and row.get("time") and (
+        0 <= (now - datetime.fromisoformat(row["time"])).total_seconds() <= seconds
+    )
 
+
+def regional_move(now, quotes):
     parts = {}
     for name, (_, _, region) in GLOBAL.items():
         row = quotes.get(name, {})
-        if recent(row, 36 * 3600):
+        if recent_change(row, now, 36 * 3600):
             parts.setdefault(region, []).append(row["change_pct"])
+    if sum(map(len, parts.values())) >= 3 and len(parts) >= 2:
+        return mean(map(mean, parts.values()))
+    return None
+
+
+def sentiment(now, quotes, flows, phase, gap, structure=None, *, score_flows=False):
     scores = []
     notes = []
-    if sum(map(len, parts.values())) >= 3 and len(parts) >= 2:
-        global_move = mean(map(mean, parts.values()))
+    global_move = regional_move(now, quotes)
+    if global_move is not None:
         scores.append((global_move, 2))
         notes.append(f"regional indices {global_move:+.2f}%")
     domestic = [quotes.get(name, {}) for name in ("NIFTY", "SENSEX")]
-    if phase == "open" and all(recent(row, 300) for row in domestic):
+    if phase == "open" and all(recent_change(row, now, 300) for row in domestic):
         scores.append((mean(row["change_pct"] for row in domestic), 2))
         notes.append("live NIFTY and SENSEX")
+        broad = [quotes.get(name, {}) for name in ("NIFTY 500", "MIDCAP 150", "SMALLCAP 250")]
+        changes = [row["change_pct"] for row in broad if recent_change(row, now, 300)]
+        if len(changes) >= 2:
+            broad_move = mean(changes)
+            scores.append((broad_move, 1))
+            notes.append(f"live broader India indices {broad_move:+.2f}%")
+    elif phase == "open":
+        notes.append("Fresh domestic quotes unavailable")
     if phase != "open" and gap.get("pct") is not None:
         scores.append((gap["pct"], 1))
         notes.append("GIFT NIFTY since the cash close")
@@ -335,15 +367,36 @@ def sentiment(now, quotes, flows, phase, gap, structure=None, *, score_flows=Fal
             scores.append((max(-1, min(1, net / 2000)), 1))
         notes.append(f"FII/DII net ₹{net:+,.0f} cr ({flow_day})")
     if not scores:
-        return {"label": "Unavailable", "note": "Waiting for recent quotes, cash flows or NIFTY daily history."}
+        return {"label": "Unavailable", "note": "Waiting for recent market quotes or NIFTY daily history."}
     score = sum(value * weight for value, weight in scores) / sum(weight for _, weight in scores)
     label = "Bullish" if score >= THRESHOLD else "Bearish" if score <= -THRESHOLD else "Neutral"
     votes = [(1 if value >= THRESHOLD else -1 if value <= -THRESHOLD else 0, weight)
              for value, weight in scores]
     direction = {"Bullish": 1, "Bearish": -1}.get(label, 0)
-    possible_weight = (5 if phase == "open" else 4) + int(score_flows)
+    possible_weight = (6 if phase == "open" else 4) + int(score_flows)
     confidence = round(100 * sum(weight for vote, weight in votes if vote == direction) / possible_weight)
     return {"label": label, "confidence": confidence, "note": " · ".join(notes)}
+
+
+def closing_forecasts(now, phase, quotes, tick):
+    if phase == "open":
+        target = outlook_session(now.replace(hour=15, minute=30), "closed")["date"]
+        waiting = {"note": "Updates after today’s closing data is available."}
+        return {"date": target, "NIFTY": waiting, "SENSEX": waiting}
+    day = completed_cash_session(now)
+    prior = completed_cash_session(datetime.combine(day, clock(), tzinfo=market.IST))
+    result = {"date": outlook_session(now, phase)["date"]}
+    for symbol in ("NIFTY", "SENSEX"):
+        quote = quotes.get(symbol, {})
+        stamp = datetime.fromisoformat(quote["time"]) if quote.get("time") else None
+        cash_close = (quote["price"] if stamp and stamp.date() == day and stamp.time() >= clock(15, 30)
+                      and valid_price(quote.get("price")) else None)
+        bucket = int(tick // 300)
+        if symbol == "NIFTY":
+            cash_close = closing_outlook.nse_close(day, bucket) or cash_close
+        frame = closing_outlook.completed_history(symbol, day, bucket)
+        result[symbol] = closing_outlook.estimate(frame, day, prior, cash_close)
+    return result
 
 
 def snapshot():
@@ -371,12 +424,13 @@ def snapshot():
                                   now, tick)
         display_quotes = {**quotes, "GIFT NIFTY": gift}
         structure = nifty_structure(now, quotes.get("NIFTY", {}), tick)
-        outlook = opening_hypothesis(gap, structure, gift, now, phase)
+        outlook = opening_hypothesis(gap, structure, gift, now, phase, global_move=regional_move(now, quotes))
         data = {
             "quotes": display_quotes, "benchmarks": list(BENCHMARKS), "global": list(GLOBAL),
             "flows": flows, "flow_status": flow_status, "quote_status": quote_status,
-            "phase": phase, "gap": outlook, "gift_spread": gift_spread(display_quotes),
+            "phase": phase, "session": outlook_session(now, phase), "gap": outlook, "gift_spread": gift_spread(display_quotes),
             "sentiment": sentiment(now, quotes, flows, phase, gap, structure),
+            "closing_outlook": closing_forecasts(now, phase, quotes, tick),
         }
         CACHE = (time.monotonic(), data, quotes)
         return data

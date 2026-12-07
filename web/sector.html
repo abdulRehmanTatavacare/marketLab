@@ -242,6 +242,12 @@ table.ag td{padding:2px 4px;text-align:right;font-family:"JetBrains Mono";font-s
 <details id="sector-watch" class="sector-watch">
   <summary id="watch-summary">Watchlist (0)</summary>
   <p id="watch-empty">Use Watch stock on a stock page to save it in this browser.</p>
+  <form id="watch-import">
+    <label for="watch-input">Add NSE symbols</label>
+    <input id="watch-input" placeholder="Comma or space separated" required>
+    <button type="submit">Add to watchlist</button>
+  </form>
+  <p>Pivot uses the high of the 20 sessions before the price date. An above-pivot move confirms at 1.5× median full-session volume. During trading, we compare volume accumulated so far with that full-session benchmark.</p>
   <ul id="watch-symbols" aria-label="Watched stocks"></ul>
 </details>
 <p id="watch-status" role="status"></p>
@@ -379,15 +385,24 @@ function hValues() {
   }
   return {secs: secs.filter(s => s.v != null), nv};
 }
+function sectorSessionLabel(data) {
+  if (!data?.session_date) return "Today";
+  const date = new Intl.DateTimeFormat("en-IN", {day:"numeric", month:"short", timeZone:"Asia/Kolkata"})
+    .format(new Date(data.session_date + "T00:00:00+05:30"));
+  return (data.session_live ? "Live" : "Last session") + " · " + date;
+}
 function horizon(fresh) {
   const v = $("view");
   if (fresh || !$("hsvg")) {
-    v.innerHTML = `<div class="vt"><b>Sector horizon · ${RL[ST.range]}</b><div>Higher = stronger · above the glowing NIFTY line = beating the market · click a sector to open it</div></div>
-      ${ST.range === "today" ? `<div class="replay"><button id="play">▶ Replay session</button><button id="replay-now" hidden>Now</button><span class="muted" id="at" role="status">Current quotes</span><input type="range" id="slider" aria-label="Replay position" min="0" max="0" value="0" disabled></div>` : ""}
+    v.innerHTML = `<div class="vt"><b id="sector-horizon-title">Sector horizon</b><div>Higher = stronger · above the glowing NIFTY line = beating the market · click a sector to open it</div></div>
+      ${ST.range === "today" ? `<div class="replay"><button id="play">▶ Replay session</button><button id="replay-now" hidden>Now</button><span class="muted" id="at" role="status">Session quotes</span><input type="range" id="slider" aria-label="Replay position" min="0" max="0" value="0" disabled></div>` : ""}
       <svg id="hsvg" class="fade-in" width="100%" height="100%"></svg>
       <div class="legend"><i style="background:var(--up)"></i>Up <i style="background:var(--down)"></i>Down &nbsp; Bigger bubble = bigger sector &nbsp; Light trail = where it was 30 minutes ago &nbsp; <span class="badge">RUNNING</span> = 1%+ ahead of NIFTY ${ST.range === "today" ? "today" : RL[ST.range]}</div>`;
     if (ST.range === "today") { $("slider").oninput = slide; $("play").onclick = play; $("replay-now").onclick = resetReplay; }
   }
+  $("sector-horizon-title").textContent = "Sector horizon · " +
+    (ST.range === "today" ? sectorSessionLabel(DATA) : RL[ST.range]);
+  if (ST.range === "today" && AT == null && !PLAY) $("at").textContent = DATA.session_live ? "Current quotes" : "Last session data";
   drawHorizon(); hSide(); hBottom();
 }
 function drawHorizon() {
@@ -469,7 +484,7 @@ function resetReplay() {
   $("slider").value = 0;
   $("play").disabled = false;
   $("replay-now").hidden = true;
-  $("at").textContent = "Current quotes";
+  $("at").textContent = DATA?.session_live ? "Current quotes" : "Last session data";
   if (DATA && ST.view === "horizon" && ST.range === "today") drawHorizon();
 }
 function applyReplayFrame(index) {
@@ -497,7 +512,7 @@ async function play() {
       const response = await fetch("/api/sector/replay", {cache:"no-store"});
       const replay = await response.json();
       if (generation !== REPLAY_LOAD) return;
-      if (!response.ok || replay.snaps.length < 2) throw new Error(replay.error || "No session is available.");
+      if (!response.ok || replay.snaps.length < 2 || (DATA.session_date && replay.date !== DATA.session_date)) throw new Error(replay.error || "No session is available.");
       REPLAY = replay;
       $("slider").max = replay.snaps.length - 1;
       $("slider").disabled = false;
@@ -522,8 +537,8 @@ function hSide() {
   let placed = false, list = "";
   secs.forEach((s, i) => { if (!placed && d.nifty.v != null && s.v < d.nifty.v) { list += `<div class="niftysep"><span>NIFTY 50</span><span>${pc(d.nifty.v)}</span></div>`; placed = true; }
     list += `<div class="row" onclick="go('sector','${esc(s.name)}')"><span class="muted">${i + 1}</span><span>${esc(s.name)}</span><div class="bar" style="width:${Math.abs(s.v) / mx * 100}%;background:${s.v >= 0 ? "var(--up)" : "var(--down)"}"></div><span class="mono ${cls(s.v)}" style="text-align:right;font-size:12px" data-k="hl:${esc(s.name)}" data-v="${s.v}">${pc(s.v)}</span></div>`; });
-  const since = ST.range === "today" ? "Today · since the open" : `${RL[ST.range]} · vs last week`;
-  $("side").innerHTML = (d.themes.length ? `<h3>Themes beating NIFTY <small>Today · middle stock</small></h3>` + d.themes.map(t => `<div class="kv"><span><b>${esc(t.name)}</b><div class="muted" style="font-size:11px">${esc(t.parent || "")}</div></span><span class="mono" style="text-align:right">${t.beat} of ${t.n}<br><span class="up">${pc(t.pct)}</span></span></div>`).join("") + `<div class="muted" style="font-size:11px;margin-top:4px">NSE has no index for these groups — each shows its middle stock (half its stocks did better, half worse), and how many of its stocks beat NIFTY.</div>` : "")
+  const since = ST.range === "today" ? sectorSessionLabel(DATA) + " · since the open" : `${RL[ST.range]} · vs last week`;
+  $("side").innerHTML = (d.themes.length ? `<h3>Themes beating NIFTY <small>${esc(sectorSessionLabel(DATA))} · middle stock</small></h3>` + d.themes.map(t => `<div class="kv"><span><b>${esc(t.name)}</b><div class="muted" style="font-size:11px">${esc(t.parent || "")}</div></span><span class="mono" style="text-align:right">${t.beat} of ${t.n}<br><span class="up">${pc(t.pct)}</span></span></div>`).join("") + `<div class="muted" style="font-size:11px;margin-top:4px">NSE has no index for these groups — each shows its middle stock (half its stocks did better, half worse), and how many of its stocks beat NIFTY.</div>` : "")
     + `<h3>Climbing the ranks <small>${since}</small></h3>` + (cl.filter(c => c.d > 0).sort((a, b) => b.d - a.d).slice(0, 4).map(c => `<div class="kv"><span>${esc(c.name)}</span><span class="mono">#${c.from} → #${c.to} <b class="up">▲${c.d}</b></span></div>`).join("") || '<div class="muted">Builds through the day.</div>')
     + `<h3>Slipping</h3>` + (cl.filter(c => c.d < 0).sort((a, b) => a.d - b.d).slice(0, 4).map(c => `<div class="kv"><span>${esc(c.name)}</span><span class="mono">#${c.from} → #${c.to} <b class="down">▼${-c.d}</b></span></div>`).join("") || '<div class="muted">–</div>')
     + `<h3>All 20 sectors · ${RL[ST.range]} <small>above the line = beating NIFTY</small></h3>${list}`
@@ -650,7 +665,7 @@ function sSide() {
   $("side").innerHTML = `<div class="scard"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">${esc(d.name)}</b><span class="badge">#${d.rank} OF 20${moved ? ` · ${moved > 0 ? "▲" : "▼"}${Math.abs(moved)} SINCE THE OPEN` : ""}</span></div>
       <div style="margin-top:4px"><span class="muted">${esc(d.index)}</span> <b class="mono" data-k="ixl" data-v="${ix.last}">${Number(ix.last || 0).toLocaleString("en-IN", {minimumFractionDigits: 2})}</b> <b class="${cls(ix.pct)}">${pc(ix.pct)}</b> <span class="muted">today${ix.live ? " · live" : ""}</span></div>
       <div class="box3"><div>WEEK<b class="${cls(ix.w1)}">${pc(ix.w1)}</b>NIFTY ${pc(nf.w1)}</div><div>1 MONTH<b class="${cls(ix.m1)}">${pc(ix.m1)}</b>NIFTY ${pc(nf.m1)}</div><div>3 MONTHS<b class="${cls(ix.m3)}">${pc(ix.m3)}</b>NIFTY ${pc(nf.m3)}</div></div></div>
-    <h3>Index vs the stocks here <small>Today</small></h3><div class="box2"><div>${esc(d.index)} index<b class="${cls(ix.pct)}">${pc(ix.pct)}</b></div><div>The ${d.n} stocks here, middle stock<b class="${cls(d.middle)}">${pc(d.middle)}</b></div></div>
+    <h3>Index vs the stocks here <small>${esc(sectorSessionLabel(d))}</small></h3><div class="box2"><div>${esc(d.index)} index<b class="${cls(ix.pct)}">${pc(ix.pct)}</b></div><div>The ${d.n} stocks here, middle stock<b class="${cls(d.middle)}">${pc(d.middle)}</b></div></div>
     ${d.others.length ? `<div class="muted" style="font-size:12px;margin:8px 0 4px">The index also holds ${d.others.length} stocks this map shows under other sectors:</div>` + d.others.map(o => `<div class="kv" style="cursor:pointer" onclick="go('stock','${esc(o.sym)}')"><span><b>${esc(o.sym)}</b><div class="muted" style="font-size:10.5px">${esc(o.sector)}</div></span><span class="mono">${rs(o.ltp)} <b class="${cls(o.pct)}">${pc(o.pct)}</b></span></div>`).join("") : ""}
     <h3>Rank among 20 sectors <small>1 month · last 10 weeks</small></h3>${spark || '<div class="muted">Builds once the price history has loaded.</div>'}
     <h3>Inside the sector <small>${ins.n} stocks</small></h3>${bar("Above their 50-day average", ins.above50, ins.n, `A week ago: ${ins.above50_wk} of ${ins.n}`)}${bar("Rose this week", ins.rose_week, ins.n)}${bar("Within 5% of a 52-week high", ins.near_high, ins.n)}${bar("Trading 1.5× their normal volume today", ins.busy, ins.n)}
@@ -905,6 +920,49 @@ function renderBreakouts(symbol, bars, report) {
 }
 
 const watchStorageKey = "sm_watch";
+const watchQuotes = new Map();
+let watchUpdating = false;
+const watchClock = new Intl.DateTimeFormat("en-IN", {timeZone:"Asia/Kolkata",
+  day:"numeric", month:"short", hour:"2-digit", minute:"2-digit", hour12:false});
+
+function paintWatchQuotes() {
+  for (const item of $("watch-symbols").querySelectorAll("[data-watch-quote]")) {
+    const quote = watchQuotes.get(item.dataset.watchQuote);
+    const stamp = quote?.time ? " · " + watchClock.format(new Date(quote.time * 1000)) + " IST" : "";
+    item.textContent = quote?.ltp > 0
+      ? " · " + rs(quote.ltp) + (quote.pct == null ? "" : " · " + pc(quote.pct)) + stamp
+      : " · Quote unavailable";
+    const pivot = item.nextElementSibling;
+    if (quote?.pivot != null) {
+      const gap = quote.distance_pct;
+      const distance = gap === 0 ? "At pivot" : `${Math.abs(gap).toFixed(2)}% ${gap < 0 ? "below" : "above"}`;
+      const ratio = quote.volume_ratio == null ? "" : ` · ${quote.volume_ratio.toFixed(2)}×`;
+      pivot.textContent = `Pivot ${rs(quote.pivot)} · ${distance} · Volume ${quote.volume_status.toLowerCase()}${ratio} · ${quote.day}` +
+        (quote.status === "Older data" ? " · Older data" : "");
+    } else {
+      pivot.textContent = quote?.status || "Checking pivot…";
+    }
+  }
+}
+
+async function refreshWatchQuotes() {
+  if (watchUpdating) return;
+  const symbols = [...watchedStocks()];
+  watchUpdating = true;
+  try {
+    for (let offset = 0; offset < symbols.length; offset += 25) {
+      const params = new URLSearchParams({symbols:symbols.slice(offset, offset + 25).join(",")});
+      const response = await fetch("/api/sector/watch?" + params, {cache:"no-store"});
+      if (!response.ok) throw new Error();
+      for (const [symbol, row] of Object.entries(await response.json())) watchQuotes.set(symbol, row);
+    }
+    paintWatchQuotes();
+  } catch {
+    $("watch-status").textContent = "Quote and pivot refresh temporarily unavailable.";
+  } finally {
+    watchUpdating = false;
+  }
+}
 function watchedStocks() {
   try {
     const saved = JSON.parse(localStorage.getItem(watchStorageKey) || "[]");
@@ -930,9 +988,14 @@ function syncWatchlist() {
     remove.onclick = () => {
       if (saveWatch(symbol, false)) $("watch-summary").focus();
     };
-    row.append(link,remove);
+    const quote = document.createElement("span");
+    quote.dataset.watchQuote = symbol;
+    const pivot = document.createElement("small");
+    pivot.style.display = "block";
+    row.append(link,quote,pivot,remove);
     return row;
   }));
+  paintWatchQuotes();
   const button = $("star");
   if (button) {
     const saved = symbols.has(button.dataset.symbol);
@@ -955,7 +1018,31 @@ function saveWatch(symbol, add) {
     : symbol + " removed from your browser watchlist.";
   return true;
 }
+$("watch-import").addEventListener("submit", event => {
+  event.preventDefault();
+  const input = $("watch-input");
+  const symbols = input.value.toUpperCase().trim().split(/[\s,]+/);
+  if (symbols.some(symbol => !/^[A-Z0-9][A-Z0-9_&-]{0,23}$/.test(symbol))) {
+    $("watch-status").textContent = "Enter NSE symbols separated by commas or spaces.";
+    return;
+  }
+  const saved = watchedStocks();
+  const total = saved.size;
+  symbols.forEach(symbol => saved.add(symbol));
+  try {
+    localStorage.setItem(watchStorageKey, JSON.stringify([...saved]));
+  } catch {
+    $("watch-status").textContent = "This browser could not save your watchlist.";
+    return;
+  }
+  input.value = "";
+  syncWatchlist();
+  $("watch-status").textContent = (saved.size - total) + " added · " + saved.size + " watched.";
+  refreshWatchQuotes();
+});
 syncWatchlist();
+refreshWatchQuotes();
+window.setInterval(refreshWatchQuotes, 60000);
 window.addEventListener("storage", event => {
   if (event.key === watchStorageKey || event.key === null) syncWatchlist();
 });
@@ -1017,12 +1104,12 @@ let latestSectorTick;
 function applySectorTick(t) {
   $("livep").textContent = marketFeedLabel(t.freshness);
   if (!DATA || (document.hidden && !quoteMonitorDate)) return;
-    if (ST.view === "horizon" && ST.range === "today" && AT == null && !PLAY) {
+    if (ST.view === "horizon" && ST.range === "today" && DATA.session_live && AT == null && !PLAY) {
       DATA.sectors.forEach(s => { const x = t.sectors[s.name]; if (x && x.v != null) s.v = x.v; });
       if (t.nifty.v != null) DATA.nifty.v = t.nifty.v;
       drawHorizon();
     }
-    if (ST.view === "sector") {
+    if (ST.view === "sector" && DATA.session_live) {
       const x = t.sectors[DATA.name]; if (x && x.v != null) { const el = document.querySelector(`[data-k="hub:${CSS.escape(DATA.name)}"]`); if (el) { el.textContent = pc(x.v); el.dataset.v = x.v; } }
       Object.entries(t.stocks).forEach(([s, q]) => { const el = document.querySelector(`[data-k="ss:${CSS.escape(s)}"]`); if (el && q.pct != null) { el.textContent = pc(q.pct); el.dataset.v = q.pct; el.setAttribute("fill", q.pct >= 0 ? "#22a05a" : "#dc3f54"); } });
     }

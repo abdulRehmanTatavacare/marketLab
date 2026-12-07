@@ -409,3 +409,20 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 @media (max-width: 390px) {
   .platform-actions { margin-left: 0; flex-wrap: wrap; }
 }
+
+.daily-bulletin { padding-top: 6px; padding-bottom: 14px; }
+.daily-bulletin > header, .bulletin-grid article > header { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:8px; }
+.daily-bulletin h2, .daily-bulletin h3 { margin:0; }
+.daily-bulletin time, .daily-bulletin small, .daily-bulletin p { color:var(--desk-muted); }
+.daily-bulletin p:empty { display:none; }
+.bulletin-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%,245px),1fr)); gap:12px; margin-top:12px; }
+.bulletin-grid article { min-width:0; border:1px solid var(--desk-line); border-radius:4px; padding:14px; background:var(--desk-surface); }
+.bulletin-grid h3 { font-size:15px; }
+.bulletin-grid header a, .bulletin-grid summary { color:var(--desk-gold); font-size:12px; }
+.bulletin-grid ul { list-style:none; margin:9px 0 0; padding:0; }
+.bulletin-grid li { padding:7px 0; border-top:1px solid var(--desk-line); overflow-wrap:anywhere; }
+.bulletin-grid li a { color:var(--desk-text); text-underline-offset:3px; }
+.bulletin-grid small { display:block; margin-top:4px; }
+.bulletin-grid summary { cursor:pointer; margin-top:5px; }
+
+.overview-session, .market-overview .overview-note { display: block; }

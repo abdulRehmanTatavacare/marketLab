@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPO Rankings</title>
+<link rel="stylesheet" href="/pro-desk.css?v=1">
+<style>
+:root{color:var(--desk-text);font:14px var(--desk-body)}
+.ipo-page{max-width:1080px;margin:auto;padding:clamp(15px,4vw,34px)}
+.ipo-page h1{font-size:clamp(25px,4vw,36px);margin:0}
+.ipo-page p{line-height:1.5;color:var(--desk-muted)}
+.ipo-page a{color:var(--desk-gold)}
+.ipo-toolbar,.ipo-metrics,.ipo-links{display:flex;flex-wrap:wrap;gap:12px}
+.ipo-toolbar{margin:18px 0}
+.ipo-toolbar select{margin-left:6px;background:var(--desk-surface);color:var(--desk-text);border:1px solid var(--desk-line);border-radius:4px;padding:7px;font:inherit}
+.ipo-list,.ipo-stages{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));align-items:start}
+.ipo-stage{font:inherit;text-align:left;color:var(--desk-muted);background:var(--desk-surface);border:1px solid var(--desk-line);border-radius:6px;padding:14px;cursor:pointer;min-height:76px}
+.ipo-stage[aria-pressed=true]{border-color:var(--desk-gold);color:var(--desk-gold)}
+.ipo-stage strong,.ipo-kpi{display:block;font:700 26px var(--desk-mono);color:var(--desk-text);margin-top:6px}
+.ipo-issue .ipo-kpi{font-size:25px}
+.ipo-issue .ipo-kpi-label{display:block;color:var(--desk-muted);margin-top:4px}
+.ipo-issue[open]{grid-column:1/-1}
+.ipo-issue summary{list-style:none}
+.ipo-issue summary::-webkit-details-marker{display:none}
+.ipo-issue summary::after{content:"Company details ▾";display:block;color:var(--desk-gold);margin-top:12px;font-size:12px}
+.ipo-issue[open] summary::after{content:"Hide details ▴"}
+.ipo-issue .ipo-company{display:block;overflow-wrap:anywhere}
+.ipo-issue{background:var(--desk-surface);border:1px solid var(--desk-line);border-radius:6px;padding:14px;min-width:0}
+.ipo-issue summary{cursor:pointer}
+.ipo-issue summary strong{margin-right:8px}
+.ipo-issue .gain{color:var(--desk-jade);font-weight:700}
+.ipo-issue .negative{color:var(--desk-red)}
+.ipo-metrics{margin:12px 0}
+.ipo-card-scores{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:10px}
+.ipo-card-scores span{background:var(--desk-raised);border-radius:4px;padding:7px;overflow-wrap:anywhere}
+.ipo-card-scores small{display:block;color:var(--desk-muted);margin-bottom:3px}
+.ipo-score-factors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px;margin-top:12px}
+.ipo-score-factors ul{margin:6px 0;padding-left:18px;line-height:1.6}
+.ipo-metrics div{flex:1 1 105px;min-width:0;background:var(--desk-raised);padding:9px;border-radius:4px}
+.ipo-metrics dt{color:var(--desk-muted);font-size:12px}
+.ipo-metrics dd{margin:4px 0 0;font-weight:700;overflow-wrap:anywhere}
+.ipo-financials{overflow:auto}
+.ipo-financials table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}
+.ipo-financials th,.ipo-financials td{padding:6px;border-bottom:1px solid var(--desk-line)}
+</style>
+</head>
+<body>
+<main class="ipo-page">
+  <h1>IPO Rankings</h1>
+  <p>Ranked by reported GMP ÷ top of the offer band. GMP is unofficial and can change before listing. Quotes older than 48 hours are unranked.</p>
+  <div id="ipo-stages" class="ipo-stages" role="group" aria-label="IPO lifecycle"></div>
+  <div class="ipo-toolbar">
+    <label>Sort <select id="ipo-rank-sort"><option value="">GMP-implied gain</option><option value="listing">Listing-day score</option><option value="short_term">Short-term score</option></select></label>
+    <label>Board <select id="ipo-board-filter"><option value="">All boards</option><option value="MAINBOARD">Mainboard</option><option value="SME">SME</option></select></label>
+  </div>
+  <p id="ipo-feed-status" role="status">Loading IPOs…</p>
+  <div id="ipo-ranking-list" class="ipo-list"></div>
+  <p id="ipo-source-links" class="ipo-links"></p>
+</main>
+<script>
+{
+  const get = id => document.getElementById("ipo-" + id);
+  const el = (tag, value, className) => {
+    const node = document.createElement(tag);
+    if (value != null) node.textContent = value;
+    if (className) node.className = className;
+    return node;
+  };
+  const format = new Intl.NumberFormat("en-IN", {maximumFractionDigits:2});
+  const stamp = new Intl.DateTimeFormat("en-IN", {dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Kolkata"});
+  const value = (n, pre = "", post = "") => Number.isFinite(n) ? pre + format.format(n) + post : "Unavailable";
+  const signed = (n, pre, post) => value(n, (n > 0 ? "+" : "") + pre, post);
+  const time = date => Number.isFinite(Date.parse(date)) ? stamp.format(new Date(date)) + " IST" : "Unavailable";
+  const stages = {OPEN:"Open", CLOSED:"Closed · last 7 days", LISTED:"Listed · last 7 days", UPCOMING:"Upcoming"};
+  const month = date => date ? new Intl.DateTimeFormat("en-IN", {
+    month:"long",year:"numeric",timeZone:"Asia/Kolkata"
+  }).format(new Date(date)) : "To be announced";
+  let data, stage = "OPEN";
+  function link(label, href) {
+    const a = el("a", label);
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    return a;
+  }
+  function metrics(fields) {
+    const list = el("dl", null, "ipo-metrics");
+    for (const [name, text] of fields) {
+      const cell = el("div");
+      cell.append(el("dt", name), el("dd", text));
+      list.append(cell);
+    }
+    return list;
+  }
+  async function request(url) {
+    const response = await fetch(url, {cache:"no-store"});
+    if (!response.ok) throw new Error("Data temporarily unavailable.");
+    return response.json();
+  }
+  async function analysis(target, slug, filings) {
+    target.replaceChildren(el("p", "Loading company analysis…"));
+    try {
+      const profile = await request("/api/market/ipo-profile?slug=" + encodeURIComponent(slug));
+      const fields = [["Issue P/E", value(profile.issue_pe, "", "×")]];
+      target.replaceChildren(el("h3", "Company analysis"), metrics(fields));
+      if (profile.financials.length) {
+        const wrapper = el("div", null, "ipo-financials");
+        const table = el("table");
+        const header = table.createTHead().insertRow();
+        for (const title of ["Fiscal year", "Revenue (₹ cr)", "Profit after tax (₹ cr)"]) {
+          const th = el("th", title); th.scope = "col"; header.append(th);
+        }
+        const body = table.createTBody();
+        for (const item of profile.financials) {
+          const row = body.insertRow();
+          for (const text of [item.period, value(item.revenue), value(item.pat)]) row.insertCell().textContent = text;
+        }
+        wrapper.append(table); target.append(wrapper);
+      } else target.append(el("p", "Comparable annual figures are unavailable."));
+      target.append(...profile.insights.map(note => el("p", note)));
+      const sources = el("p", null, "ipo-links");
+      sources.append(link("Issuer profile and business overview", profile.source),
+        link(profile.prospectus ? "Exchange prospectus" : "SEBI public filings", profile.prospectus || filings));
+      target.append(sources);
+      return true;
+    } catch {
+      target.replaceChildren(el("p", "Company analysis is temporarily unavailable."),
+        link("SEBI public filings", filings));
+      return false;
+    }
+  }
+  const scoreLabels = {listing:"Listing day", short_term:"Short term"};
+  const scoreText = result => Number.isFinite(result.score) ? result.score.toFixed(1) + "/10" : "Pending";
+  function scoreBreakdown(scores) {
+    const panel = el("section");
+    const grid = el("div", null, "ipo-score-factors");
+    panel.append(el("h3","Opportunity score breakdown"),grid);
+    if (scores.provisional) panel.append(el("p","Provisional while bidding is open or has yet to begin."));
+    for (const [key,label] of Object.entries(scoreLabels)) {
+      const result = scores[key];
+      const group = el("div");
+      const list = el("ul");
+      group.append(el("strong",label + " · " + scoreText(result) + " · " + result.coverage + "% data coverage"),list);
+      for (const item of result.factors) {
+        const input = typeof item.value === "string" ? item.value : value(item.value,"",item.unit);
+        const contribution = item.score == null ? "unscored" : value(item.score,"","/10");
+        list.append(el("li",item.label + " · " + input + " · " + contribution + " · " + item.weight * 10 + "% weight"));
+      }
+      grid.append(group);
+    }
+    panel.append(el("p","Scores are heuristic and use available inputs. Review QIB demand, use of proceeds, offer-for-sale mix, customer concentration, and prospectus risks separately."));
+    return panel;
+  }
+  function issue(row) {
+    const card = el("details", null, "ipo-issue");
+    const header = el("summary");
+    const isListed = row.status === "LISTED";
+    const isUpcoming = row.status === "UPCOMING";
+    const pct = isListed ? row.listing_pct : row.implied_pct;
+    const headline = isUpcoming ? month(row.listing_date) : Number.isFinite(pct) ? signed(pct,"","%") : "Unavailable";
+    const caption = isUpcoming ? "Possible listing month" : isListed ? "Reported listing premium" : "GMP-implied gain";
+    const tone = !isUpcoming && pct < 0 ? " negative" : !isUpcoming && pct > 0 ? " gain" : "";
+    const event = isListed ? "Listed " + row.listing_date : row.status === "CLOSED" ? "Closed " + row.close
+      : isUpcoming ? (row.open ? "Opens " + row.open : "Opening date pending")
+      : row.close ? "Closes " + row.close : "Closing date pending";
+    header.append(el("strong", ((!isListed && row.rank) ? "#" + row.rank + " · " : "") + row.name,"ipo-company"),
+      el("small", [row.board === "MAINBOARD" ? "Mainboard" : row.board, event].filter(Boolean).join(" · "),"ipo-kpi-label"),
+      el("span",headline,"ipo-kpi"+tone),el("small",caption,"ipo-kpi-label"));
+    if (row.scores) {
+      const strip = el("span",null,"ipo-card-scores");
+      for (const [key,label] of Object.entries(scoreLabels)) {
+        const metric = el("span");
+        metric.append(el("small",label),el("b",scoreText(row.scores[key])));
+        strip.append(metric);
+      }
+      header.append(strip);
+    }
+    card.append(header);
+    const band = row.price_band || (Number.isFinite(row.upper)
+      ? [row.lower, row.upper].filter(Number.isFinite).map(n => value(n, "₹")).join("–") : "Unavailable");
+    if (isListed) {
+      card.append(metrics([["Issue price",value(row.issue_price,"₹")],
+        ["Reported listing price",value(row.listing_price,"₹")]]),link("Listing results source",row.listing_source));
+    } else {
+      card.append(metrics([["Offer band", band], ["Reported GMP", signed(row.gmp, "₹", "")],
+        ["GMP-implied price", value(row.implied_price, "₹")], ["NSE subscription", value(row.subscription, "", "×")]]),
+        el("p", "GMP quote time " + time(row.quoted_at) + (row.quote_state ? " · " + row.quote_state : "")));
+      if (row.calendar_source) card.append(link("Reported IPO schedule",row.calendar_source));
+      if (row.nse_url) card.append(link("NSE issue details", row.nse_url));
+    }
+    if (row.scores) card.append(scoreBreakdown(row.scores));
+    const target = el("div");
+    card.append(target);
+    if (!row.slug) target.append(el("p", "A matching company profile is unavailable."), link("SEBI public filings", data.filings));
+    let loaded = false, loading = false;
+    if (row.slug) card.addEventListener("toggle", async () => {
+      if (!card.open || loaded || loading) return;
+      loading = true;
+      loaded = await analysis(target, row.slug, data.filings);
+      loading = false;
+    });
+    return card;
+  }
+  function render() {
+    if (!data) return;
+    const board = get("board-filter").value;
+    const eligible = data.issues.filter(row =>
+      !board || row.board === board || (board === "MAINBOARD" && row.board === "Equity"));
+    get("stages").replaceChildren(...Object.entries(stages).map(([key,label]) => {
+      const button = el("button",label,"ipo-stage");
+      button.type = "button";
+      button.setAttribute("aria-pressed",String(key === stage));
+      button.append(el("strong",eligible.filter(row => row.status === key).length));
+      button.addEventListener("click",()=>{stage = key;render();get("stages").querySelector('[aria-pressed="true"]').focus();});
+      return button;
+    }));
+    const rows = eligible.filter(row => row.status === stage);
+    const sort = get("rank-sort");
+    sort.disabled = stage === "LISTED";
+    if (stage === "LISTED") rows.sort((a,b) => b.listing_date.localeCompare(a.listing_date));
+    else if (sort.value) rows.sort((a,b) => (b.scores?.[sort.value]?.score ?? -1) - (a.scores?.[sort.value]?.score ?? -1));
+    else if (stage === "CLOSED") rows.sort((a,b) => b.close.localeCompare(a.close));
+    get("ranking-list").replaceChildren(...(rows.length ? rows.map(issue) : [el("p","No issues for these filters.")]));
+  }
+  get("board-filter").addEventListener("change", render);
+  get("rank-sort").addEventListener("change", render);
+  request("/api/market/ipos").then(result => {
+    data = result;
+    get("feed-status").textContent = ["Checked " + time(data.checked_at), ...data.warnings].join(" · ");
+    get("source-links").replaceChildren(link("Reported GMP source", data.gmp_source),
+      link("Reported listing results",data.listing_source), link("NSE IPO calendar", data.calendar), link("SEBI public filings", data.filings));
+    render();
+  }).catch(error => { get("feed-status").textContent = error.message; });
+}
+</script>
+</body>
+</html>

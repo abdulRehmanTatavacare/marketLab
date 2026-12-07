@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIFTY Morning Scalper</title>
+<link rel="stylesheet" href="/pro-desk.css?v=1">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--desk-canvas);color:var(--desk-text);font:14px var(--desk-body)}
+main{max-width:1120px;margin:auto;padding:clamp(12px,3vw,30px)}
+h1{font:700 clamp(24px,4vw,36px) var(--desk-heading);margin:0}
+h2{font:700 18px var(--desk-heading);margin:0 0 10px}
+h3{font-size:14px;margin:0}
+p{line-height:1.5;margin:6px 0;color:var(--desk-muted)}
+.panel,.setup{min-width:0;border:1px solid var(--desk-line);border-radius:6px;background:var(--desk-surface);padding:16px}
+.panel{margin-top:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr));gap:12px;margin-top:16px}
+.setup[data-active=true]{border-top-color:var(--desk-jade)}
+.setup strong{display:block;font-size:23px;margin-top:6px;color:var(--desk-gold)}
+.chat-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,110px),1fr));gap:8px;margin:12px 0 0}
+.chat-facts div{background:var(--desk-raised);border-radius:4px;padding:8px;min-width:0;overflow-wrap:anywhere}
+dt{font-size:11px;color:var(--desk-muted)}dd{margin:4px 0 0;font:600 13px var(--desk-mono)}
+.table{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--desk-line)}
+details{margin-top:10px}summary{cursor:pointer;color:var(--desk-gold)}
+</style>
+<script src="/chat-components.js?v=2" defer></script>
+<script src="/morning-scalper.js?v=2" defer></script>
+</head>
+<body>
+<main>
+  <h1>NIFTY Morning Scalper</h1>
+  <p>09:15–10:30 IST · Option buying · Paper only · Email off</p>
+  <p id="scalper-status" role="status">Loading the local monitor…</p>
+  <div class="cards" id="scalper-cards"></div>
+  <section class="panel">
+    <h2>Live paper journal</h2>
+    <p id="scalper-position"></p>
+    <div id="scalper-journal"></div>
+  </section>
+  <section class="panel">
+    <h2>Morning replay</h2>
+    <div id="scalper-replay"></div>
+  </section>
+</main>
+</body>
+</html>

@@ -25,19 +25,20 @@ RESULTS = {}
 REVISION = 0
 
 
-def trend(bars, now, *, opening_minutes=15):
+def trend(bars, now, *, opening_minutes=15, bar_minutes=5):
+    step = pd.Timedelta(minutes=bar_minutes)
+    count = opening_minutes // bar_minutes
     today = bars[(bars.index.date == now.date()) & (bars.index.time >= session_time(9, 15))]
-    today = today[today.index + pd.Timedelta(minutes=5) <= now]
-    if len(today) < 4 or (now - today.index[-1]).total_seconds() > 600:
-        return "Neutral", "Waiting for fresh, completed five-minute bars and the opening range.", {}
-    completed = bars[bars.index + pd.Timedelta(minutes=5) <= now]
+    today = today[today.index + step <= now]
+    if len(today) < max(4, count + 1) or now - today.index[-1] > 2 * step:
+        return "Neutral", "Waiting for fresh completed bars and the opening range.", {}
+    completed = bars[bars.index + step <= now]
     closes = completed["close"]
     fast = closes.ewm(span=9, adjust=False).mean().iloc[-1]
     slow = closes.ewm(span=21, adjust=False).mean().iloc[-1]
-    count = opening_minutes // 5
     opening = today.iloc[:count]
-    expected = pd.date_range(now.normalize() + pd.Timedelta(hours=9, minutes=15), periods=count, freq="5min")
-    if opening_minutes != 15 and not opening.index.equals(expected):
+    expected = pd.date_range(now.normalize() + pd.Timedelta(hours=9, minutes=15), periods=count, freq=step)
+    if (opening_minutes != 15 or bar_minutes != 5) and not opening.index.equals(expected):
         return "Neutral", "Opening-range candles unavailable.", {}
     high, low = opening["high"].max(), opening["low"].min()
     close = today["close"].iloc[-1]
@@ -45,37 +46,41 @@ def trend(bars, now, *, opening_minutes=15):
               "ema9": round(float(fast), 2), "ema21": round(float(slow), 2),
               "opening_high": round(float(high), 2), "opening_low": round(float(low), 2)}
     if close > high and close > fast > slow:
-        return "Bullish", "The five-minute close is above the opening range and both EMAs are aligned upward.", values
+        return "Bullish", "The completed close is above the opening range and both EMAs are aligned upward.", values
     if close < low and close < fast < slow:
-        return "Bearish", "The five-minute close is below the opening range and both EMAs are aligned downward.", values
+        return "Bearish", "The completed close is below the opening range and both EMAs are aligned downward.", values
     return "Neutral", "Opening-range breakout and EMA alignment do not agree.", values
 
 
-def opening_range_retest(bars, now):
+def opening_range_retest(bars, now, *, bar_minutes=5):
     """Require the first successful retest after a separate breakout close."""
-    bias, _, values = trend(bars, now)
+    bias, _, values = trend(bars, now, bar_minutes=bar_minutes)
     note = "Waiting for the first retest and reclaim after a separate opening-range breakout."
     if bias == "Neutral":
         return bias, note, values
-    step = pd.Timedelta(minutes=5)
+    step = pd.Timedelta(minutes=bar_minutes)
+    opening_count = 15 // bar_minutes
     today = bars.loc[now.normalize() + pd.Timedelta(hours=9, minutes=15):now - step]
-    if len(today) < 5 or (today.index[1:] - today.index[:-1] != step).any():
+    if len(today) < opening_count + 2 or (today.index[1:] - today.index[:-1] != step).any():
         return "Neutral", note, values
     bullish = bias == "Bullish"
-    boundary = today.iloc[:3]["high"].max() if bullish else today.iloc[:3]["low"].min()
-    outside = today["close"] > boundary if bullish else today["close"] < boundary
+    field = "high" if bullish else "low"
+    boundary = today.iloc[:opening_count][field].max()
+    closes = today.iloc[opening_count:]["close"]
+    outside = closes > boundary if bullish else closes < boundary
     if not outside.iloc[-2]:
         return "Neutral", note, values
-    breakout = (~outside.iloc[:-1]).to_numpy().nonzero()[0][-1] + 1
+    inside = (~outside.iloc[:-1]).to_numpy().nonzero()[0]
+    breakout = opening_count + (inside[-1] + 1 if len(inside) else 0)
     touches = today["low"] <= boundary if bullish else today["high"] >= boundary
     if not touches.iloc[-1] or touches.iloc[breakout + 1:-1].any():
         return "Neutral", note, values
     return bias, "The first retest touched the opening-range boundary and closed back outside with EMA alignment.", values
 
 
-def dow_structure(bars, now):
-    """Confirm each swing with two subsequent completed five-minute bars."""
-    period = pd.Timedelta(minutes=5)
+def dow_structure(bars, now, *, bar_minutes=5):
+    """Confirm each swing with two subsequent completed bars."""
+    period = pd.Timedelta(minutes=bar_minutes)
     today = bars[(bars.index.date == now.date()) & (bars.index.time >= session_time(9, 15))]
     today = today[today.index + period <= now]
     if len(today) < 8 or today.index[-1] + period <= now - period:
@@ -119,9 +124,9 @@ def dow_trend(bars, now):
     return "Neutral", note, values
 
 
-def dow_pullback(minutes, now, structure):
+def dow_pullback(minutes, now, structure, *, structure_label="five-minute"):
     bias, values = structure
-    note = "Waiting for a one-minute pullback and continuation within confirmed five-minute Dow structure."
+    note = f"Waiting for a one-minute pullback and continuation within confirmed {structure_label} Dow structure."
     if bias == "Neutral":
         return bias, note, values
     step = pd.Timedelta(minutes=1)

@@ -33,6 +33,8 @@ from lab import intraday_pcr as INTRADAY_PCR
 from lab import gap_backtest as GAP_BACKTEST
 from lab import gap_tracking as GAP_TRACKING
 from lab import forward_paper as FORWARD_PAPER
+from lab import morning_scalper as MORNING_SCALPER
+from lab import ipo_rankings as IPO_RANKINGS
 from lab import personal_space as PERSONAL
 from lab import live_quotes as LIVE_QUOTES
 from lab import quote_open_check as QUOTE_CHECK
@@ -45,6 +47,8 @@ from lab import intraday_setups as SETUPS
 from lab import setup_replay as SETUP_BACKTEST
 from lab.options_backtest import OUTPUT as OPTIONS_BACKTEST
 from lab import swing_live as SW
+from lab import daily_watchlist as DAILY_WATCHLIST
+from lab import breadth_watch as BREADTH_WATCH
 from lab import research as RS
 from lab.strategies import STRATEGIES
 
@@ -210,11 +214,40 @@ def sector_headlines():
     return news[:14]
 
 
+def sector_session():
+    now = M.now_ist()
+    phase = M.market_status(now)
+    day = L.session_day(now, phase)
+    snaps = L.session_frames(day)
+    return day, phase, snaps
+
+
+def session_index(name, day, phase, snaps, sector=None):
+    history = U.U["hist"].get("IDX:" + name)
+    quote = L.session_quote(L.index_value(name), history["close"] if history is not None else None,
+                            day, allow_daily=phase != "open")
+    if quote.get("pct") is not None:
+        return quote
+    for frame in reversed(snaps):
+        value = frame["sec"].get(sector) if sector else frame["nifty"]
+        if value is not None:
+            return {"pct": value}
+    return quote
+
+
 def horizon(rng):
-    rk, vals = ranks_now(rng)
-    first = L.S["day"]["snaps"][0]["sec"] if L.S["day"]["snaps"] else {}
+    day, phase, snaps = sector_session()
+    if rng == "today":
+        vals = {sec["name"]: session_index(sec["index"], day, phase, snaps, sec["name"]).get("pct")
+                for sec in U.SECTORS}
+        rk = {name: i for i, name in enumerate(sorted((name for name in vals if vals[name] is not None),
+                                                    key=lambda name: -vals[name]), 1)}
+        nifty = session_index("NIFTY 50", day, phase, snaps)
+    else:
+        rk, vals = ranks_now(rng)
+        nifty = {"pct": nifty_move(rng), "last": L.index_value("NIFTY 50").get("last")}
+    first = snaps[0]["sec"] if snaps else {}
     rk_open = {k: i + 1 for i, k in enumerate(sorted(first, key=lambda k: -first[k]))} if first else {}
-    snaps = L.S["day"]["snaps"]
     secs = []
     for sec in U.SECTORS:
         mem = sec_members(sec)
@@ -245,7 +278,8 @@ def horizon(rng):
         c = n.iloc[-60:]
         dates = [str(d.date()) for d in c.index]
         chart = {"dates": dates, "a": [r2(x) for x in c], "pins": pins(mk + news, dates)}
-    return {"range": rng, "nifty": {"v": r2(nifty_move(rng)), "last": L.index_value("NIFTY 50").get("last")}, "sectors": secs, "groups": U.GROUPS,
+    return {"range": rng, "session_date": day.isoformat(), "session_live": phase == "open",
+            "nifty": {"v": r2(nifty.get("pct")), "last": nifty.get("last")}, "sectors": secs, "groups": U.GROUPS,
             "climb": climb, "themes": themes() if rng == "today" else [], "news": news[:14], "chart": chart,
             "snaps": [{"m": s["m"], "nifty": s["nifty"]} for s in snaps]}
 
@@ -268,8 +302,15 @@ def sector_view(name, rng):
     if not sec:
         return {"error": "unknown sector"}
     mem = sec_members(sec)
-    rows = [stock_row(s) for s in mem]
-    rows = [r for r in rows if r["ltp"]]
+    day, phase, snaps = sector_session()
+    rows = []
+    for symbol in mem:
+        history = U.U["hist"].get(symbol)
+        price = L.session_quote(L.price(symbol), history["close"] if history is not None else None,
+                                day, allow_daily=phase != "open")
+        if price.get("ltp"):
+            rows.append({**stock_row(symbol), "ltp": r2(price["ltp"]), "pct": r2(price.get("pct")),
+                         "live": phase == "open" and bool(price.get("live"))})
     groups = {}
     for r in rows:
         groups.setdefault(r["group"], []).append(r)
@@ -280,9 +321,12 @@ def sector_view(name, rng):
         rest = [r for g in glist[5:] for r in g["stocks"]]
         glist = glist[:5] + [{"name": "Other index members", "n": len(rest), "mid": r2(np.median([r["pct"] for r in rest])),
                               "above50": sum(r["above50"] for r in rest), "stocks": rest}]
-    ix = L.index_value(sec["index"])
-    rk, vals = ranks_now("today")
-    snaps = L.S["day"]["snaps"]
+    ix = session_index(sec["index"], day, phase, snaps, sec["name"])
+    nifty = session_index("NIFTY 50", day, phase, snaps)
+    sector_moves = {item["name"]: session_index(item["index"], day, phase, snaps, item["name"]).get("pct")
+                    for item in U.SECTORS}
+    rk = {name: i for i, name in enumerate(sorted((name for name in sector_moves if sector_moves[name] is not None),
+                                                key=lambda name: -sector_moves[name]), 1)}
     first = snaps[0]["sec"] if snaps else {}
     rk_open = sorted(first, key=lambda k: -first[k]).index(sec["name"]) + 1 if sec["name"] in first else None
     others = []
@@ -298,9 +342,10 @@ def sector_view(name, rng):
     mid = r2(np.median([r["pct"] for r in rows if r["pct"] is not None])) if rows else None
     nifty_pe = (L.S["indices"].get("NIFTY 50") or {}).get("pe")
     return {"name": sec["name"], "index": sec["index"], "group": sec["group"],
+            "session_date": day.isoformat(), "session_live": phase == "open",
             "ix": {"last": ix.get("last"), "pct": ix.get("pct"), "w1": r2(sector_move(sec, "w1")), "m1": r2(sector_move(sec, "m1")),
                    "m3": r2(sector_move(sec, "m3")), "pe": ix.get("pe"), "live": bool(ix.get("live"))},
-            "nifty": {"pct": r2(nifty_move("today")), "w1": r2(nifty_move("w1")), "m1": r2(nifty_move("m1")), "m3": r2(nifty_move("m3")), "pe": nifty_pe},
+            "nifty": {"pct": r2(nifty.get("pct")), "w1": r2(nifty_move("w1")), "m1": r2(nifty_move("m1")), "m3": r2(nifty_move("m3")), "pe": nifty_pe},
             "rank": rk.get(sec["name"]), "rank_open": rk_open, "n": len(rows), "middle": mid, "groups": glist, "others": others[:14],
             "rank_hist": rank_history(sec["name"]),
             "inside": {"above50": sum(r["above50"] for r in rows), "above50_wk": wk_above, "rose_week": sum((r["w1"] or 0) > 0 for r in rows),
@@ -1002,6 +1047,17 @@ class Handler(SimpleHTTPRequestHandler):
                     BRIDGE.sync_reports(live_only=True)
             if u.path == "/api/personal/portfolio":
                 return self.send_json({"portfolio": ACCOUNTS.load(username)})
+            if u.path == "/api/options/morning-scalper" and not HOSTED.enabled():
+                return self.send_json(MORNING_SCALPER.snapshot())
+            if u.path == "/api/market/ipos":
+                return self.send_json(IPO_RANKINGS.snapshot())
+            if u.path == "/api/market/ipo-profile":
+                try:
+                    return self.send_json(IPO_RANKINGS.profile(q.get("slug", ""), int(time.time() // 3600)))
+                except ValueError:
+                    return self.send_json({"error": "Invalid IPO profile."}, 400)
+                except OSError:
+                    return self.send_json({"error": "Issuer profile temporarily unavailable."}, 503)
             if u.path == "/api/chat/status":
                 return self.send_json({"configured": bool(CHAT.credential()),
                                        "actions": CHAT.ACTIONS, "jobs": CHAT_JOBS.list()})
@@ -1107,6 +1163,8 @@ class Handler(SimpleHTTPRequestHandler):
                 except FileNotFoundError:
                     return self.send_json({"error": "No NIFTY options backtest has been generated yet."}, 404)
                 return self.send_json(report)
+            if u.path == "/api/lab/daily-watchlist":
+                return self.send_json(DAILY_WATCHLIST.snapshot())
             if u.path == "/api/lab/swing":
                 return self.send_json(SW.summary())
             if u.path == "/api/lab/trades":
@@ -1176,6 +1234,14 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json({"error": "No NIFTY opening-gap backtest is available."}, 404)
                 except ValueError as error:
                     return self.send_json({"error": str(error)}, 422)
+            if u.path == "/api/market/breadth":
+                return self.send_json(BREADTH_WATCH.breadth())
+            if u.path == "/api/sector/watch":
+                try:
+                    symbols = PERSONAL.portfolio_symbols(q.get("symbols", "").upper(), limit=25)
+                except ValueError as error:
+                    return self.send_json({"error": str(error)}, 400)
+                return self.send_json(BREADTH_WATCH.watch(symbols))
             if u.path == "/api/market/overview":
                 return self.send_json(OVERVIEW.snapshot())
             if u.path == "/api/status":
@@ -1214,6 +1280,8 @@ def boot():
     threading.Thread(target=CHAIN.STREAM.run, daemon=True).start()
     threading.Thread(target=SETUPS.run, daemon=True).start()
     threading.Thread(target=FORWARD_PAPER.run, daemon=True).start()
+    if not HOSTED.enabled():
+        threading.Thread(target=MORNING_SCALPER.run, daemon=True).start()
     threading.Thread(target=GAP_TRACKING.run, daemon=True).start()
     threading.Thread(target=LV.run, kwargs={"log": log}, daemon=True).start()
     threading.Thread(target=SW.run, kwargs={"log": log}, daemon=True).start()

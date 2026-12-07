@@ -1,5 +1,11 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>News &amp; Events</title><link rel="stylesheet" href="/pro-desk.css?v=1">
-</head><body>
+<style>
+.research-module .impact-chips{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:10px 0 0;padding:0}
+.research-module .impact-chip{border-radius:4px;border:1px solid var(--desk-line);padding:3px 7px;font-size:12px;color:var(--desk-muted);background:var(--desk-raised)}
+.research-module .impact-chip[data-impact=positive]{color:var(--desk-jade);background:var(--desk-up-surface)}
+.research-module .impact-chip[data-impact=negative]{color:var(--desk-red);background:var(--desk-down-surface)}
+.research-module .index-impact strong{color:var(--desk-text)}
+</style></head><body>
 <link rel="stylesheet" href="/research-module.css">
 <main class="research-module">
   <h1>News &amp; Events</h1>
@@ -7,7 +13,7 @@
   <p id="events-status" role="status">Loading calendar…</p>
   <div class="layout">
     <section class="panel"><h2>Upcoming events</h2><div id="events-upcoming"></div></section>
-    <section class="panel"><h2>News &amp; policy radar</h2><div id="events-headlines"></div></section>
+    <section class="panel"><h2>News &amp; policy radar</h2><p>Impact cues are inferred from headlines. Sector moves since publication are shown separately.</p><div id="events-headlines"></div></section>
   </div>
 </main>
 <script>
@@ -20,6 +26,78 @@ function node(tag, value, className) {
   if (className) item.className = className;
   return item;
 }
+const sectors = [
+  ["IT", /\b(?:it stocks?|it sector|technology stocks?|infosys|tcs|wipro|hcltech)\b/i],
+  ["Financial Services", /\b(?:nbfcs?|bajaj finance|financial services|lenders?)\b/i],
+  ["Banks", /\b(?:banks?|banking|hdfc bank|icici bank|sbi)\b/i],
+  ["Auto", /\b(?:auto stocks?|auto sector|automakers?|tata motors|maruti|tmpv)\b/i],
+  ["Realty", /\b(?:realty|real estate|developers?)\b/i],
+  ["Oil & Gas", /\b(?:oil producers?|oil and gas|upstream|ongc|oil india)\b/i],
+  ["Metals", /\b(?:metals?|steelmakers?|tata steel|hindalco)\b/i],
+  ["Pharma", /\b(?:pharma|drugmakers?|sun pharma|cipla)\b/i],
+  ["FMCG", /\b(?:fmcg|consumer staples|hindustan unilever|nestl[eé])\b/i],
+  ["Aviation", /\b(?:aviation|airlines?|indigo)\b/i],
+];
+const bullish = /\b(?:rises?|rose|gains?|rall(?:y|ies|ied)|jumps?|surges?|rebound(?:s|ed)?|soars?|climbs?)\b/i;
+const bearish = /\b(?:falls?|fell|drops?|slides?|slumps?|tumbles?|declines?|sinks?|plunges?)\b/i;
+const upgrade = /\b(?:raises?|upgrades?|lifts?)\b.{0,38}\b(?:guidance|forecast|outlook)\b/i;
+const downgrade = /\b(?:cuts?|lowers?|downgrades?|trims?)\b.{0,38}\b(?:guidance|forecast|outlook)\b/i;
+const indexName = /\b(?:nifty(?:\s*50)?(?!\s+(?:bank|it|auto|metal|pharma|fmcg|realty|midcap|smallcap|next|500|financial|energy)\b)|sensex|(?:indian )?(?:stock )?markets?|indian equities|indian shares)\b/i;
+const indexMove = /^\s*(?:(?:today|stocks?|shares?|indices|index)\s+)?(?:rise[sn]?|rose|gains?|rall(?:y|ies|ied)|jumps?|surges?|climbs?|falls?|fell|drops?|slides?|slumps?|tumbles?|declines?|sinks?|plunges?)\b/i;
+
+function direction(up, down) {
+  return up && down ? "mixed" : up ? "positive" : down ? "negative" : "unclear";
+}
+
+function newsImpact(row) {
+  const title = row.title;
+  const clauses = title.split(/[,;]|\b(?:while|whereas|but|as)\b/i);
+  const signals = new Map();
+  function add(name, tone) {
+    if (tone !== "unclear" || !signals.has(name)) signals.set(name, (signals.get(name) === "positive" && tone === "negative") ||
+      (signals.get(name) === "negative" && tone === "positive") || signals.get(name) === "mixed" ? "mixed" : tone);
+  }
+  const quotePage = /\bshare price\b.*\bstock price\b/i.test(title);
+  for (const [name, pattern] of sectors) {
+    for (const clause of clauses) {
+      if (!pattern.test(clause)) continue;
+      const tail = clause.slice(clause.search(pattern));
+      add(name, quotePage ? "unclear" : direction(bullish.test(tail) || upgrade.test(tail), bearish.test(tail) || downgrade.test(tail)));
+    }
+  }
+  if (row.sector) add(({ "Fin Services":"Financial Services", Bank:"Banks" })[row.sector] || row.sector, "unclear");
+  const crude = clauses.find(text => /\b(?:crude(?: oil)?|brent)\b/i.test(text)) || "";
+  const crudeDown = /\b(?:easing|cheaper|lower|falling|softer)\b.{0,18}\b(?:crude|brent)\b/i.test(crude) || bearish.test(crude);
+  const crudeUp = /\b(?:higher|rising|costlier)\b.{0,18}\b(?:crude|brent)\b/i.test(crude) ||
+    /\b(?:crude(?: oil)?|brent)\s+(?:rises?|jumps?|surges?|gains?)\b/i.test(crude);
+  if (crudeDown !== crudeUp) {
+    add("Aviation", crudeDown ? "positive" : "negative");
+    add("Upstream Oil & Gas", crudeDown ? "negative" : "positive");
+  }
+  const macro = /\b(?:rbi|repo rate|fed|fomc|federal reserve|inflation|cpi|tariffs?)\b/i.test(title);
+  if (macro && /\b(?:rbi|repo rate)\b/i.test(title)) {
+    for (const sector of ["Banks","Financial Services","Realty"]) add(sector,"unclear");
+  }
+  const marketClause = clauses.find(clause => {
+    const match = indexName.exec(clause);
+    return match && indexMove.test(clause.slice(match.index + match[0].length));
+  });
+  const reported = marketClause && marketClause.slice(marketClause.search(indexName));
+  let broad = "Limited signal. Follow-through in index heavyweights or wider market participation would matter more.";
+  if (reported && !quotePage) {
+    const tone = direction(bullish.test(reported), bearish.test(reported));
+    broad = tone === "positive" ? "Positive move reported for the broad market. Check whether the gains extend beyond the leading sectors."
+      : tone === "negative" ? "Negative move reported for the broad market. Check whether selling spreads across sectors."
+      : "Mixed headline cues. Look for confirmation across index sectors.";
+  } else if (crudeDown !== crudeUp) {
+    broad = crudeDown ? "Potential support. Cheaper crude can ease India’s import costs. Watch the rupee and market breadth."
+      : "Potential pressure. Costlier crude can raise India’s import bill. Watch the rupee and market breadth.";
+  } else if (macro) {
+    broad = "Potential broad impact. Direction depends on the surprise versus expectations and the response in yields, the rupee, and index breadth.";
+  }
+  return {signals, broad};
+}
+
 function article(row, upcoming) {
   const card = node("article", "", "entry");
   const meta = node("div", "", "meta");
@@ -35,6 +113,22 @@ function article(row, upcoming) {
     heading.append(link);
   } else heading.textContent = row.title;
   card.append(meta, heading, node("small", row.source), node("p", row.impact));
+  if (!upcoming) {
+    const {signals, broad} = newsImpact(row);
+    if (signals.size) {
+      const chips = node("ul", "", "impact-chips");
+      chips.setAttribute("aria-label", "Potential sector impact");
+      for (const [sector, tone] of signals) {
+        const chip = node("li", sector + " · " + tone, "impact-chip");
+        chip.dataset.impact = tone;
+        chips.append(chip);
+      }
+      card.append(chips);
+    }
+    const impact = node("p", "", "index-impact");
+    impact.append(node("strong", "NIFTY 50 / broader market"), " · " + broad);
+    card.append(impact);
+  }
   if (!upcoming && row.sector && Number.isFinite(row.since)) {
     const move = new Intl.NumberFormat("en-IN",{style:"percent",maximumFractionDigits:2,signDisplay:"always"}).format(row.since / 100);
     card.append(node("small", row.sector + " since publication · " + move));
